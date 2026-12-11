@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="strawberry">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#FFEAF0">
+  <title>سحابة لاثنين ☁️✨ | ألعاب باستيل أونلاين للثنائيات</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@500;700;800&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/styles.css">
+  <!-- PeerJS enables 0-backend P2P online play on static hosts (Netlify / GitHub Pages / Vercel) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+</head>
+<body>
+  <!-- Soft floating pastel aura clouds -->
+  <div class="bg-decor" aria-hidden="true">
+    <span class="blob blob-1"></span>
+    <span class="blob blob-2"></span>
+    <span class="blob blob-3"></span>
+    <span class="sparkle sp-1">✦</span>
+    <span class="sparkle sp-2">☁️</span>
+    <span class="sparkle sp-3">✿</span>
+    <span class="sparkle sp-4">⋆</span>
+  </div>
+
+  <!-- Confetti & Floating Reactions Layers -->
+  <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+  <div id="floating-reactions" class="floating-reactions" aria-hidden="true"></div>
+  <div id="toast-container" class="toast-container" role="status" aria-live="polite"></div>
+
+  <!-- ==================== ENTRY / PROFILE SCREEN ==================== -->
+  <main id="entry-screen" class="entry-screen">
+    <div class="entry-topbar">
+      <div class="theme-pills" role="group" aria-label="اختيار ألوان التصميم">
+        <button type="button" class="theme-dot is-active" data-set-theme="strawberry" title="فراولة ولافندر">🌸</button>
+        <button type="button" class="theme-dot" data-set-theme="matcha" title="ماتشا وخوخ">🍵</button>
+        <button type="button" class="theme-dot" data-set-theme="twilight" title="سحابة ليلية">🌙</button>
+      </div>
+      <button type="button" class="icon-chip" id="entry-sound-btn" aria-label="تبديل الصوت" title="الصوت">🔊</button>
+    </div>
+
+    <section class="entry-card glass-card">
+      <header class="brand-hero">
+        <div class="brand-badge">☁️ غرفة خاصة لاثنين فقط</div>
+        <h1 class="brand-title">سحابة لاثنين <span class="title-sparkle">✨</span></h1>
+        <p class="brand-subtitle">تحدي التوافق، بطاقات السوالف، رسم وتخمين مباشر، وألعاب ذكاء سريعة — في مكان واحد لطيف وأونلاين</p>
+      </header>
+
+      <!-- Auto-shown when opened via ?room=CODE invite link -->
+      <div id="invite-arrival-banner" class="invite-arrival hidden">
+        <span class="invite-arrival-icon">🎀</span>
+        <div>
+          <strong>وصلتك دعوة لغرفة لعب!</strong>
+          <p>اكتب اسمك واختر أفاتارك واضغط دخول للانضمام فوراً إلى الغرفة <span id="invite-arrival-code" class="code-inline"></span></p>
+        </div>
+      </div>
+
+      <div class="profile-setup">
+        <div class="field-group">
+          <label for="player-name-input" class="field-label">اسمك اللطيف</label>
+          <input
+            id="player-name-input"
+            type="text"
+            maxlength="18"
+            autocomplete="nickname"
+            placeholder="مثال: سارة أو أحمد..."
+            class="pastel-input"
+          >
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">اختر أفاتارك</span>
+          <div id="avatar-grid" class="avatar-grid" role="radiogroup" aria-label="اختيار الأفاتار"></div>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">لونك المفضل</span>
+          <div id="color-grid" class="color-grid" role="radiogroup" aria-label="اختيار لونك"></div>
+        </div>
+      </div>
+
+      <!-- Primary Entry Actions -->
+      <div id="entry-default-actions" class="entry-actions">
+        <button type="button" id="btn-create-room" class="btn btn-primary btn-lg">
+          <span>✨ إنشاء غرفة أونلاين جديدة</span>
+        </button>
+
+        <div class="join-divider"><span>أو الدخول لغرفة جاهزة</span></div>
+
+        <form id="join-room-form" class="join-row">
+          <label for="join-code-input" class="visually-hidden">كود الغرفة</label>
+          <input
+            id="join-code-input"
+            type="text"
+            maxlength="12"
+            placeholder="أدخل كود الغرفة (مثلاً: A7K2M9)"
+            class="pastel-input join-input"
+            autocomplete="off"
+            spellcheck="false"
+          >
+          <button type="submit" id="btn-join-room" class="btn btn-secondary">
+            <span>🎀 دخول</span>
+          </button>
+        </form>
+
+        <button type="button" id="btn-demo-mode" class="btn btn-soft btn-block">
+          <span>🐱 جرّب كل الألعاب الآن مع «مشمش» (وضع التجربة)</span>
+        </button>
+      </div>
+
+      <!-- Direct Invite Join Action (when ?room=CODE present) -->
+      <div id="entry-invite-actions" class="entry-actions hidden">
+        <button type="button" id="btn-accept-invite" class="btn btn-primary btn-lg">
+          <span>💖 ادخل الغرفة الآن</span>
+        </button>
+        <button type="button" id="btn-cancel-invite" class="btn btn-ghost btn-sm">
+          <span>أو أنشئ غرفتك الخاصة</span>
+        </button>
+      </div>
+
+      <footer class="entry-footnote">
+        <span id="transport-hint">🌐 جاهز للعب أونلاين من الجوال والكمبيوتر مباشرة</span>
+      </footer>
+    </section>
+  </main>
+
+  <!-- ==================== ACTIVE ROOM SCREEN ==================== -->
+  <div id="room-screen" class="room-screen hidden">
+    <!-- Top HUD -->
+    <header class="room-header">
+      <div class="players-strip">
+        <div class="player-pill me-pill">
+          <span id="hud-me-avatar" class="pill-avatar">🐱</span>
+          <div class="pill-meta">
+            <span id="hud-me-name" class="pill-name">أنت</span>
+            <span class="pill-score"><span id="hud-me-score">0</span> ⭐</span>
+          </div>
+        </div>
+
+        <div class="vs-heart" aria-hidden="true">
+          <span class="heart-beat">💖</span>
+          <span id="room-status-pill" class="conn-badge">جاري الاتصال...</span>
+        </div>
+
+        <div class="player-pill partner-pill" id="hud-partner-pill">
+          <span id="hud-partner-avatar" class="pill-avatar">☁️</span>
+          <div class="pill-meta">
+            <span id="hud-partner-name" class="pill-name">بانتظار الشريك...</span>
+            <span class="pill-score"><span id="hud-partner-score">0</span> ⭐</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-tools">
+        <button type="button" id="btn-back-hub" class="btn btn-soft btn-sm hidden">
+          <span>🏠 الألعاب</span>
+        </button>
+        <button type="button" id="btn-open-invite" class="icon-chip" title="مشاركة رابط الغرفة" aria-label="مشاركة رابط الغرفة">🔗</button>
+        <button type="button" id="btn-cycle-theme" class="icon-chip" title="تغيير الألوان الباستيل" aria-label="تغيير الألوان">🎨</button>
+        <button type="button" id="btn-room-sound" class="icon-chip" title="الصوت" aria-label="تبديل الصوت">🔊</button>
+        <button type="button" id="btn-open-help" class="icon-chip" title="كيف نلعب؟" aria-label="شرح الألعاب">❓</button>
+        <button type="button" id="btn-leave-room" class="icon-chip icon-danger" title="مغادرة الغرفة" aria-label="مغادرة الغرفة">🚪</button>
+      </div>
+    </header>
+
+    <!-- Main Layout: Game Stage + Side Chat -->
+    <div class="room-workspace">
+      <section class="game-stage-wrapper">
+        <!-- Quick Floating Reactions Bar -->
+        <div class="reactions-bar" aria-label="إرسال تفاعلات سريعة">
+          <span class="reactions-label">تفاعل:</span>
+          <div class="reactions-buttons">
+            <button type="button" class="react-btn" data-react="💖" aria-label="قلب">💖</button>
+            <button type="button" class="react-btn" data-react="😂" aria-label="ضحك">😂</button>
+            <button type="button" class="react-btn" data-react="🥺" aria-label="لطيف">🥺</button>
+            <button type="button" class="react-btn" data-react="🔥" aria-label="حماس">🔥</button>
+            <button type="button" class="react-btn" data-react="👏" aria-label="تصفيق">👏</button>
+            <button type="button" class="react-btn" data-react="✨" aria-label="تألق">✨</button>
+            <button type="button" class="react-btn" data-react="🍓" aria-label="فراولة">🍓</button>
+            <button type="button" class="react-btn" data-react="🎉" aria-label="احتفال">🎉</button>
+          </div>
+          <button type="button" id="btn-send-nudge" class="nudge-btn" title="لفت انتباه لطيف">💓 نبضة</button>
+        </div>
+
+        <div id="game-stage" class="game-stage">
+          <!-- ===== VIEW 0: GAME HUB ===== -->
+          <div id="view-hub" class="stage-view">
+            <!-- Waiting for Partner Banner (shown while alone in online room) -->
+            <div id="waiting-banner" class="waiting-card hidden">
+              <div class="waiting-cloud-anim" aria-hidden="true">☁️✨</div>
+              <div class="waiting-content">
+                <h2>غرفتكما جاهزة! أرسل لها الرابط لتنضم فوراً 🎀</h2>
+                <p>بمجرد أن تفتح الرابط وتكتب اسمها، ستبدآن اللعب معاً في نفس اللحظة.</p>
+                <div class="waiting-code-box">
+                  <span>كود الغرفة:</span>
+                  <strong id="waiting-room-code" class="room-code-big">------</strong>
+                  <button type="button" id="btn-copy-code-inline" class="btn btn-soft btn-sm">نسخ الكود</button>
+                </div>
+                <div class="waiting-actions">
+                  <button type="button" id="btn-copy-link-inline" class="btn btn-primary">
+                    <span>🔗 نسخ رابط الدعوة المباشر</span>
+                  </button>
+                  <button type="button" id="btn-whatsapp-inline" class="btn btn-mint">
+                    <span>💬 إرسال عبر واتساب</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Hub Title -->
+            <div class="hub-heading">
+              <h2>اختارا لعبة تبدآن بها السهرة ☁️🎮</h2>
+              <p>أي لعبة تختارها ستفتح عندكما معاً تلقائياً!</p>
+            </div>
+
+            <!-- 2x2 Games Grid -->
+            <div class="hub-grid-container">
+              <div class="hub-grid">
+                <button type="button" class="game-card card-pink" data-launch-game="sync">
+                  <div class="game-card-icon">💞</div>
+                  <div class="game-card-body">
+                    <span class="game-tag">توافق ومزاج</span>
+                    <h3>اختبار التوافق</h3>
+                    <p>أجيبا عن أسئلة لطيفة بالسر ثم اكشفا الإجابات معاً واعرفا نسبة توافقكما!</p>
+                  </div>
+                  <span class="game-card-cta">ابدأ اللعب ←</span>
+                </button>
+
+                <button type="button" class="game-card card-lavender" data-launch-game="cards">
+                  <div class="game-card-icon">🃏</div>
+                  <div class="game-card-body">
+                    <span class="game-tag">سوالف وضحك</span>
+                    <h3>بطاقات الصراحة والتحدي</h3>
+                    <p>بطاقات تفاعلية: صراحة لطيفة، لو خيروك بتصويت مباشر، ضحك وتحديات أونلاين!</p>
+                  </div>
+                  <span class="game-card-cta">ابدأ اللعب ←</span>
+                </button>
+
+                <button type="button" class="game-card card-mint" data-launch-game="draw">
+                  <div class="game-card-icon">🎨</div>
+                  <div class="game-card-body">
+                    <span class="game-tag">رسم مباشر</span>
+                    <h3>ارسم وخمّن</h3>
+                    <p>ارسم باللمس أو الماوس وشريكك يشاهد رسمك لحظياً ويحاول تخمين الكلمة!</p>
+                  </div>
+                  <span class="game-card-cta">ابدأ اللعب ←</span>
+                </button>
+
+                <button type="button" class="game-card card-butter" data-launch-game="brain">
+                  <div class="game-card-icon">🧩</div>
+                  <div class="game-card-body">
+                    <span class="game-tag">ذكاء وتحدي</span>
+                    <h3>أربع في صف + X-O اللانهائية</h3>
+                    <p>مواجهتان سريعتان وحماسيتان: 4 في صف الكلاسيكية و X-O اللانهائية بدون تعادل!</p>
+                  </div>
+                  <span class="game-card-cta">ابدأ اللعب ←</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ===== VIEW 1: SYNC QUIZ (اختبار التوافق) ===== -->
+          <div id="view-sync" class="stage-view hidden">
+            <div class="game-header-bar">
+              <div>
+                <h2>💞 اختبار التوافق</h2>
+                <p id="sync-subtitle" class="game-sub">هل ذوقكما متشابه أم أضداد متكاملة؟</p>
+              </div>
+              <div class="game-pill-stats">
+                <span id="sync-progress-badge" class="stat-pill">جاهز</span>
+                <span id="sync-streak-badge" class="stat-pill pill-pink">🔥 0</span>
+              </div>
+            </div>
+
+            <!-- Setup Panel -->
+            <div id="sync-setup" class="sync-setup-box">
+              <div class="setup-row">
+                <span class="setup-label">نوع الأسئلة:</span>
+                <div class="chip-group" id="sync-pack-group">
+                  <button type="button" class="choice-chip is-selected" data-sync-pack="all">✨ منوع ومختلط</button>
+                  <button type="button" class="choice-chip" data-sync-pack="vibe">☁️ أجواء ومزاج</button>
+                  <button type="button" class="choice-chip" data-sync-pack="food">🍓 أكل وسفر</button>
+                  <button type="button" class="choice-chip" data-sync-pack="fun">🌙 خيال ومواقف</button>
+                </div>
+              </div>
+              <div class="setup-row">
+                <span class="setup-label">عدد الأسئلة:</span>
+                <div class="chip-group" id="sync-count-group">
+                  <button type="button" class="choice-chip is-selected" data-sync-count="6">6 أسئلة</button>
+                  <button type="button" class="choice-chip" data-sync-count="10">10 أسئلة</button>
+                </div>
+              </div>
+              <button type="button" id="btn-sync-start" class="btn btn-primary btn-lg">
+                <span>💖 ابدأ الجولة الآن</span>
+              </button>
+            </div>
+
+            <!-- Active Question Panel -->
+            <div id="sync-play" class="sync-play-box hidden">
+              <div class="sync-question-card">
+                <span id="sync-q-cat" class="q-cat-pill">☁️ أجواء ومزاج</span>
+                <h3 id="sync-q-text" class="sync-q-text">...</h3>
+                <div id="sync-partner-status" class="partner-wait-pill">بانتظار اختياركما...</div>
+              </div>
+
+              <div id="sync-options" class="sync-options-grid"></div>
+
+              <div id="sync-reveal-banner" class="reveal-banner hidden">
+                <strong id="sync-reveal-title">توافق رائع!</strong>
+                <p id="sync-reveal-desc"></p>
+                <button type="button" id="btn-sync-next" class="btn btn-primary">
+                  <span>السؤال التالي ←</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Summary Panel -->
+            <div id="sync-summary" class="sync-summary-box hidden">
+              <div class="compat-ring-wrap">
+                <div class="compat-percent" id="sync-final-percent">0%</div>
+                <h3 id="sync-final-title">ثنائي سحابة ☁️</h3>
+                <p id="sync-final-msg"></p>
+              </div>
+              <div id="sync-history-list" class="sync-history-list"></div>
+              <div class="summary-actions">
+                <button type="button" id="btn-sync-replay" class="btn btn-primary">🔄 جولة جديدة</button>
+                <button type="button" class="btn btn-soft" data-back-hub>🏠 اختيار لعبة أخرى</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ===== VIEW 2: TRUTH / DARE / WYR CARDS ===== -->
+          <div id="view-cards" class="stage-view hidden">
+            <div class="game-header-bar">
+              <div>
+                <h2>🃏 بطاقات السوالف والتحدي</h2>
+                <p id="cards-turn-banner" class="game-sub">اسحب بطاقة وابدأ المرح!</p>
+              </div>
+              <button type="button" id="btn-open-custom-card" class="btn btn-soft btn-sm">
+                <span>✍️ بطاقة خاصة</span>
+              </button>
+            </div>
+
+            <div class="deck-tabs" id="cards-deck-tabs" role="tablist" aria-label="أنواع البطاقات">
+              <button type="button" class="deck-tab is-active" data-deck="mix">✨ الكل</button>
+              <button type="button" class="deck-tab" data-deck="truth">💭 صراحة لطيفة</button>
+              <button type="button" class="deck-tab" data-deck="wyr">⚖️ لو خيروك</button>
+              <button type="button" class="deck-tab" data-deck="funny">😂 ضحك ومواقف</button>
+              <button type="button" class="deck-tab" data-deck="dare">🎯 تحدي أونلاين</button>
+            </div>
+
+            <div class="card-arena">
+              <div id="flip-card" class="flip-card" tabindex="0" role="button" aria-label="اضغط لقلب البطاقة">
+                <div class="flip-card-inner">
+                  <div class="flip-card-front">
+                    <div class="card-front-pattern">☁️ ✨ 🎀</div>
+                    <h3>اضغط لسحب بطاقة جديدة!</h3>
+                    <p>بطاقات لطيفة وممتعة للسوالف والضحك</p>
+                  </div>
+                  <div class="flip-card-back">
+                    <div class="card-back-top">
+                      <span id="card-badge-type" class="card-type-pill">💭 صراحة</span>
+                      <span id="card-owner-tag" class="card-turn-pill">دور الجميع</span>
+                    </div>
+                    <p id="card-main-text" class="card-main-text">...</p>
+
+                    <!-- Live A/B vote box for "لو خيروك" cards -->
+                    <div id="wyr-vote-area" class="wyr-vote-area hidden">
+                      <button type="button" id="btn-wyr-a" class="wyr-option-btn">
+                        <span class="wyr-text" id="wyr-a-text">خيار 1</span>
+                        <span class="wyr-voters" id="wyr-a-voters"></span>
+                      </button>
+                      <span class="wyr-or">أو</span>
+                      <button type="button" id="btn-wyr-b" class="wyr-option-btn">
+                        <span class="wyr-text" id="wyr-b-text">خيار 2</span>
+                        <span class="wyr-voters" id="wyr-b-voters"></span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="cards-controls">
+              <button type="button" id="btn-draw-card" class="btn btn-primary">
+                <span>🎴 بطاقة جديدة</span>
+              </button>
+              <button type="button" id="btn-card-done" class="btn btn-mint">
+                <span>⭐ تمت الإجابة (+1)</span>
+              </button>
+              <button type="button" id="btn-card-swap-turn" class="btn btn-soft">
+                <span>🔄 تبديل الدور</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- ===== VIEW 3: LIVE DRAW & GUESS ===== -->
+          <div id="view-draw" class="stage-view hidden">
+            <div class="game-header-bar">
+              <div>
+                <h2>🎨 ارسم وخمّن</h2>
+                <p id="draw-role-banner" class="game-sub">استعد للرسم أو التخمين!</p>
+              </div>
+              <div class="game-pill-stats">
+                <span id="draw-timer-pill" class="stat-pill pill-butter">⏱ 60</span>
+                <span id="draw-round-pill" class="stat-pill">جولة 1</span>
+              </div>
+            </div>
+
+            <!-- Word Choice Overlay (for Drawer) -->
+            <div id="draw-word-picker" class="draw-word-picker hidden">
+              <h3>🎨 دورك ترسم! اختر كلمة من هذه الكلمات:</h3>
+              <div id="draw-word-choices" class="word-choices-row"></div>
+              <form id="draw-custom-word-form" class="custom-word-row">
+                <label for="draw-custom-word-input" class="visually-hidden">أو اكتب كلمتك الخاصة</label>
+                <input id="draw-custom-word-input" type="text" maxlength="24" placeholder="أو اكتب كلمة من عندك ليرسمها خيالك..." class="pastel-input">
+                <button type="submit" class="btn btn-secondary btn-sm">ابدأ بها ✨</button>
+              </form>
+            </div>
+
+            <!-- Waiting for Drawer Banner (for Guesser) -->
+            <div id="draw-wait-picker" class="draw-wait-box hidden">
+              <span class="bounce-emoji">🎨</span>
+              <p id="draw-wait-text">شريكك يختار كلمة ليرسمها الآن...</p>
+            </div>
+
+            <!-- Active Word / Hint Header -->
+            <div id="draw-status-strip" class="draw-status-strip hidden">
+              <div class="word-hint-display">
+                <span id="draw-cat-badge" class="q-cat-pill">فئة</span>
+                <strong id="draw-word-display" class="word-display-text">_ _ _ _</strong>
+              </div>
+              <div class="draw-status-actions">
+                <button type="button" id="btn-draw-hint" class="btn btn-soft btn-sm hidden">💡 كشف حرف</button>
+                <button type="button" id="btn-draw-approve" class="btn btn-mint btn-sm hidden">✅ خمنها صح!</button>
+                <button type="button" id="btn-draw-skip" class="btn btn-ghost btn-sm hidden">⏭️ تخطي</button>
+              </div>
+            </div>
+
+            <!-- Canvas Stage -->
+            <div class="canvas-shell">
+              <canvas id="draw-canvas" class="draw-canvas" width="800" height="500" aria-label="لوحة الرسم المباشر"></canvas>
+              <div id="draw-round-result" class="canvas-result-overlay hidden">
+                <div class="canvas-result-card">
+                  <div id="draw-result-emoji" class="result-big-emoji">🎉</div>
+                  <h3 id="draw-result-title">إجابة صحيحة!</h3>
+                  <p id="draw-result-word">الكلمة كانت: ...</p>
+                  <button type="button" id="btn-draw-next-round" class="btn btn-primary">🎨 الجولة التالية (تبديل الأدوار)</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Drawer Toolbar -->
+            <div id="draw-toolbar" class="draw-toolbar hidden">
+              <div id="draw-colors" class="draw-colors" role="group" aria-label="ألوان الرسم"></div>
+              <div class="draw-tools-right">
+                <div class="brush-sizes" role="group" aria-label="حجم الفرشاة">
+                  <button type="button" class="size-btn" data-brush="4" aria-label="رفيع"><span style="width:6px;height:6px"></span></button>
+                  <button type="button" class="size-btn is-active" data-brush="9" aria-label="متوسط"><span style="width:11px;height:11px"></span></button>
+                  <button type="button" class="size-btn" data-brush="18" aria-label="سميك"><span style="width:16px;height:16px"></span></button>
+                </div>
+                <button type="button" id="btn-tool-eraser" class="tool-pill" title="ممحاة">🧽</button>
+                <button type="button" id="btn-tool-undo" class="tool-pill" title="تراجع">↩️</button>
+                <button type="button" id="btn-tool-clear" class="tool-pill" title="مسح اللوحة">🗑️</button>
+              </div>
+            </div>
+
+            <!-- Guesser Input Bar -->
+            <form id="draw-guess-form" class="guess-bar hidden">
+              <label for="draw-guess-input" class="visually-hidden">اكتب تخمينك</label>
+              <input id="draw-guess-input" type="text" maxlength="32" autocomplete="off" placeholder="اكتب تخمينك هنا بسرعة... ✨" class="pastel-input">
+              <button type="submit" class="btn btn-primary">تخمين 🎯</button>
+            </form>
+            <div id="draw-guesses-log" class="guesses-log hidden" aria-live="polite"></div>
+          </div>
+
+          <!-- ===== VIEW 4: BRAIN DUEL (CONNECT 4 + INFINITY X-O) ===== -->
+          <div id="view-brain" class="stage-view hidden">
+            <div class="game-header-bar">
+              <div>
+                <h2>🧩 تحدي الذكاء السريع</h2>
+                <p id="brain-turn-text" class="game-sub">اختر اللعبة وتحدَّ شريكك!</p>
+              </div>
+              <div class="mode-switch-pills" role="tablist" aria-label="اختيار لعبة الذكاء">
+                <button type="button" class="mode-pill is-active" data-brain-mode="connect4">🔴 أربع في صف</button>
+                <button type="button" class="mode-pill" data-brain-mode="infxo">♾️ X-O اللانهائية</button>
+              </div>
+            </div>
+
+            <div class="brain-scoreboard">
+              <div class="brain-player-tag" id="brain-p1-tag">
+                <span class="disc-sample disc-p1"></span>
+                <span id="brain-p1-label">لاعب 1</span>
+                <strong id="brain-p1-wins">0</strong>
+              </div>
+              <span class="brain-vs">VS</span>
+              <div class="brain-player-tag" id="brain-p2-tag">
+                <span class="disc-sample disc-p2"></span>
+                <span id="brain-p2-label">لاعب 2</span>
+                <strong id="brain-p2-wins">0</strong>
+              </div>
+            </div>
+
+            <!-- Connect 4 Board -->
+            <div id="connect4-wrap" class="board-arena">
+              <div id="connect4-col-hints" class="c4-col-hints" aria-hidden="true"></div>
+              <div id="connect4-board" class="c4-board" role="grid" aria-label="لوحة أربع في صف"></div>
+            </div>
+
+            <!-- Infinity X-O Board -->
+            <div id="infxo-wrap" class="board-arena hidden">
+              <p class="infxo-rule-hint">✨ القاعدة السحرية: لكل لاعب 3 قطع فقط! عند وضع الرابعة تختفي أقدم قطعة لك (المُومِضة) — لا تعادل أبداً!</p>
+              <div id="infxo-board" class="infxo-board" role="grid" aria-label="لوحة إكس أو اللانهائية"></div>
+            </div>
+
+            <div id="brain-result-bar" class="brain-result-bar hidden">
+              <strong id="brain-result-text">🎉 فائز!</strong>
+              <button type="button" id="btn-brain-rematch" class="btn btn-primary">🔄 جولة جديدة</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Side Chat Panel (Desktop sidebar / Mobile bottom sheet) -->
+      <aside id="chat-panel" class="chat-panel" aria-label="الدردشة المباشرة">
+        <div class="chat-header">
+          <div class="chat-title-wrap">
+            <span>💬 دردشة الغرفة</span>
+            <span id="chat-typing-hint" class="chat-sub-status">مباشر</span>
+          </div>
+          <button type="button" id="btn-close-mobile-chat" class="icon-chip mobile-only" aria-label="إغلاق الدردشة">✕</button>
+        </div>
+
+        <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+
+        <div class="quick-phrases" aria-label="عبارات سريعة">
+          <button type="button" class="phrase-chip" data-quick-msg="أحسنت! 👏✨">أحسنت! 👏</button>
+          <button type="button" class="phrase-chip" data-quick-msg="هههههه موتني ضحك 😂">ههههه 😂</button>
+          <button type="button" class="phrase-chip" data-quick-msg="كيووووت 🥺💖">كيووت 🥺</button>
+          <button type="button" class="phrase-chip" data-quick-msg="دورك يا بطل/ة ✨">دورك ✨</button>
+          <button type="button" class="phrase-chip" data-quick-msg="تحدي مقبول! 🔥">مقبول 🔥</button>
+        </div>
+
+        <form id="chat-form" class="chat-form">
+          <label for="chat-input" class="visually-hidden">اكتب رسالة</label>
+          <input
+            id="chat-input"
+            type="text"
+            maxlength="240"
+            autocomplete="off"
+            placeholder="اكتب رسالة لطيفة..."
+            class="pastel-input chat-input"
+          >
+          <button type="submit" class="btn btn-primary chat-send-btn" aria-label="إرسال">إرسال</button>
+        </form>
+      </aside>
+    </div>
+
+    <!-- Mobile Floating Chat Toggle -->
+    <button type="button" id="btn-mobile-chat-toggle" class="mobile-chat-fab mobile-only" aria-label="فتح الدردشة">
+      <span>💬</span>
+      <span id="mobile-unread-badge" class="unread-badge hidden">0</span>
+    </button>
+  </div>
+
+  <!-- ==================== NATIVE MODAL DIALOGS ==================== -->
+
+  <!-- Invite / Share Dialog -->
+  <dialog id="invite-dialog" class="pastel-dialog" closedby="any" aria-labelledby="invite-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h1 id="invite-dialog-title">🔗 دعوة الشريك للغرفة</h1>
+        <form method="dialog">
+          <button type="submit" value="close" class="icon-chip" aria-label="إغلاق">✕</button>
+        </form>
+      </div>
+      <p class="dialog-desc">أرسل هذا الرابط أو الكود لتدخل معك مباشرة من جوالها أو كمبيوترها:</p>
+      <div class="dialog-code-card">
+        <span>كود الغرفة</span>
+        <strong id="dialog-room-code">------</strong>
+      </div>
+      <div class="dialog-link-box">
+        <label for="dialog-invite-url" class="visually-hidden">رابط الدعوة</label>
+        <input id="dialog-invite-url" type="text" readonly class="pastel-input">
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="btn-dialog-copy-link" class="btn btn-primary" autofocus>📋 نسخ الرابط</button>
+        <button type="button" id="btn-dialog-whatsapp" class="btn btn-mint">💬 مشاركة واتساب</button>
+      </div>
+      <p id="dialog-net-note" class="dialog-hint"></p>
+    </div>
+  </dialog>
+
+  <!-- Custom Card Dialog -->
+  <dialog id="custom-card-dialog" class="pastel-dialog" closedby="any" aria-labelledby="custom-card-title">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h1 id="custom-card-title">✍️ أضف بطاقتك الخاصة</h1>
+        <form method="dialog">
+          <button type="submit" value="close" class="icon-chip" aria-label="إغلاق">✕</button>
+        </form>
+      </div>
+      <form id="custom-card-form" class="dialog-form">
+        <div class="field-group">
+          <label for="custom-card-type" class="field-label">نوع البطاقة</label>
+          <select id="custom-card-type" class="pastel-input">
+            <option value="truth">💭 صراحة لطيفة</option>
+            <option value="funny">😂 ضحك ومواقف</option>
+            <option value="dare">🎯 تحدي أونلاين</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="custom-card-text" class="field-label">نص السؤال أو التحدي</label>
+          <textarea id="custom-card-text" rows="3" maxlength="180" required placeholder="اكتب سؤالك أو تحديك اللطيف هنا..." class="pastel-input" autofocus></textarea>
+        </div>
+        <div class="dialog-actions">
+          <button type="submit" class="btn btn-primary">🎴 أنزلها على الطاولة!</button>
+          <button type="button" id="btn-cancel-custom-card" class="btn btn-soft">إلغاء</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- How to Play Dialog -->
+  <dialog id="help-dialog" class="pastel-dialog" closedby="any" aria-labelledby="help-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h1 id="help-dialog-title">☁️ كيف تستمتعان في سحابة لاثنين؟</h1>
+        <form method="dialog">
+          <button type="submit" value="close" class="icon-chip" aria-label="إغلاق">✕</button>
+        </form>
+      </div>
+      <ul class="help-list">
+        <li><strong>💞 اختبار التوافق:</strong> تختاران إجابتكما بالسر ثم تُكشف معاً وتحسبان نسبة توافقكما!</li>
+        <li><strong>🃏 بطاقات السوالف:</strong> اسحبا بطاقات صراحة، لو خيروك بتصويت مباشر، أو تحديات خفيفة — ويمكنكما كتابة بطاقات خاصة!</li>
+        <li><strong>🎨 ارسم وخمّن:</strong> أحدكما يرسم الكلمة مباشرة والآخر يراها ويخمنها قبل انتهاء الوقت.</li>
+        <li><strong>🧩 تحدي الذكاء:</strong> العبا أربع في صف أو X-O اللانهائية التي لا تعرف التعادل!</li>
+        <li><strong>💖 التفاعلات والدردشة:</strong> أرسلا إيموجي طائرة ونبضات ورسائل سريعة في أي وقت!</li>
+      </ul>
+      <form method="dialog" class="dialog-actions">
+        <button type="submit" value="ok" class="btn btn-primary" autofocus>فهمت، لنلعب! ✨</button>
+      </form>
+    </div>
+  </dialog>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
