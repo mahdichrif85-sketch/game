@@ -1,14 +1,12 @@
 // ============================================================================
-// لعبة مريم 👑💖 — Main Application Controller
+// لعبة Meriem 👑💖 — Main Application Controller
+// Features Dynamic Lazy Loading (import()) for all 6 games + Hybrid Voice Mic
 // ============================================================================
 
 import { AVATARS, PROFILE_COLORS } from './data.js';
 import { sfx, spawnFloatingEmoji, launchConfetti, showToast } from './sound.js';
 import { RoomTransport, generateRoomCode, cleanRoomCode } from './network.js';
-import { createSyncQuiz } from './games/syncQuiz.js';
-import { createTruthDareGame } from './games/truthDare.js';
-import { createDrawGame } from './games/drawGame.js';
-import { createBrainGame } from './games/brainGame.js';
+import { createVoiceController } from './voice.js';
 
 const THEMES = ['strawberry', 'matcha', 'twilight'];
 const THEME_NAMES = {
@@ -16,6 +14,8 @@ const THEME_NAMES = {
   matcha: '🍵 ماتشا وخوخ',
   twilight: '🌙 سحابة ليلية',
 };
+
+const ALL_VIEWS = ['hub', 'sync', 'td', 'draw', 'brain', 'memory', 'emoji'];
 
 const state = {
   me: {
@@ -32,7 +32,7 @@ const state = {
     present: false,
   },
   theme: 'strawberry',
-  activeView: 'hub', // 'hub' | 'sync' | 'td' | 'draw' | 'brain'
+  activeView: 'hub',
   pendingInviteCode: null,
   unreadMobileChat: 0,
 };
@@ -80,13 +80,16 @@ const dialogRoomCode = document.getElementById('dialog-room-code');
 const dialogInviteUrl = document.getElementById('dialog-invite-url');
 const dialogNetNote = document.getElementById('dialog-net-note');
 
-// ==================== Game Context & Modules ====================
+// ==================== Game Context & Dynamic Lazy Loader ====================
 const gameCtx = {
   send(msg) {
     transport.send(msg);
   },
   isDemo() {
     return transport.mode === 'demo';
+  },
+  isPartnerPresent() {
+    return state.partner.present;
   },
   getMyRole() {
     return transport.role || 'host';
@@ -103,21 +106,44 @@ const gameCtx = {
     renderHUD();
   },
   addPartnerChat(text) {
-    appendChatMessage('partner', state.partner.name, text);
+    appendChatMessage('partner', `${state.partner.avatar} ${state.partner.name}`, text);
+  },
+  addVoiceChat(kind, author, audioUrl, durationSec) {
+    return appendVoiceMessage(kind, author, audioUrl, durationSec);
   },
 };
 
-const games = {
-  sync: createSyncQuiz(gameCtx),
-  td: createTruthDareGame(gameCtx),
-  draw: createDrawGame(gameCtx),
-  brain: createBrainGame(gameCtx),
+const voice = createVoiceController(gameCtx);
+
+// Each game is only downloaded over 4G the very first time a player opens it!
+const GAME_LOADERS = {
+  sync: () => import('./games/syncQuiz.js').then((m) => m.createSyncQuiz(gameCtx)),
+  td: () => import('./games/truthDare.js').then((m) => m.createTruthDareGame(gameCtx)),
+  draw: () => import('./games/drawGame.js').then((m) => m.createDrawGame(gameCtx)),
+  brain: () => import('./games/brainGame.js').then((m) => m.createBrainGame(gameCtx)),
+  memory: () => import('./games/memoryGame.js').then((m) => m.createMemoryGame(gameCtx)),
+  emoji: () => import('./games/emojiRace.js').then((m) => m.createEmojiRaceGame(gameCtx)),
 };
+
+const loadedGames = {};
+const loadingPromises = {};
+let viewReadyPromise = Promise.resolve();
+
+function ensureGame(name) {
+  if (loadedGames[name]) return Promise.resolve(loadedGames[name]);
+  if (!GAME_LOADERS[name]) return Promise.resolve(null);
+  if (!loadingPromises[name]) {
+    loadingPromises[name] = GAME_LOADERS[name]().then((inst) => {
+      loadedGames[name] = inst;
+      return inst;
+    });
+  }
+  return loadingPromises[name];
+}
 
 // ==================== Modern Web Guidance: Dialog Fallbacks ====================
 function setupNativeDialogs() {
   const dialogs = document.querySelectorAll('dialog[closedby="any"]');
-
   dialogs.forEach((d) => {
     d.addEventListener('close', () => {
       d.returnValue = '';
@@ -272,7 +298,7 @@ function openInviteDialog() {
   inviteDialog.showModal();
 }
 
-// ==================== Room Lifecycle & Navigation ====================
+// ==================== Room Lifecycle & Lazy Navigation ====================
 function renderHUD() {
   hudMeAvatar.textContent = state.me.avatar;
   hudMeAvatar.style.background = `${state.me.color}33`;
@@ -303,7 +329,8 @@ function enterRoomScreen() {
 
 function leaveRoom() {
   sfx.soft();
-  Object.values(games).forEach((g) => g.close());
+  voice.reset();
+  Object.values(loadedGames).forEach((g) => g.close());
   transport.disconnect();
   state.partner = {
     name: 'بانتظار الشريك...',
@@ -324,27 +351,40 @@ function leaveRoom() {
 }
 
 function switchView(viewName, broadcast = false) {
-  if (state.activeView !== 'hub' && games[state.activeView]) {
-    games[state.activeView].close();
+  if (state.activeView !== 'hub' && loadedGames[state.activeView]) {
+    loadedGames[state.activeView].close();
   }
   state.activeView = viewName;
 
-  ['hub', 'sync', 'td', 'draw', 'brain'].forEach((name) => {
-    document.getElementById(`view-${name}`).classList.toggle('hidden', name !== viewName);
+  ALL_VIEWS.forEach((name) => {
+    const el = document.getElementById(`view-${name}`);
+    if (el) el.classList.toggle('hidden', name !== viewName);
   });
 
   btnBackHub.classList.toggle('hidden', viewName === 'hub');
 
-  if (viewName !== 'hub' && games[viewName]) {
-    games[viewName].open();
-  }
-
+  // Notify partner immediately BEFORE async lazy-load so both start loading in parallel!
   if (broadcast) {
     transport.send({ type: 'nav_game', view: viewName });
   }
+
+  if (viewName !== 'hub') {
+    viewReadyPromise = ensureGame(viewName)
+      .then((game) => {
+        if (game && state.activeView === viewName) {
+          game.open();
+        }
+      })
+      .catch(() => {
+        showToast('⚠️ تعذر تحميل اللعبة، تحقق من الإنترنت وحاول مجدداً.');
+      });
+  } else {
+    viewReadyPromise = Promise.resolve();
+  }
+  return viewReadyPromise;
 }
 
-// ==================== Chat & Reactions ====================
+// ==================== Chat, Voice Clips & Reactions ====================
 function appendChatMessage(kind, author, text) {
   const wrap = document.createElement('div');
   wrap.className = `chat-msg is-${kind}`;
@@ -372,6 +412,39 @@ function appendChatMessage(kind, author, text) {
   }
 }
 
+function appendVoiceMessage(kind, author, audioUrl, durationSec) {
+  const wrap = document.createElement('div');
+  wrap.className = `chat-msg is-${kind}`;
+
+  const authorEl = document.createElement('div');
+  authorEl.className = 'chat-msg-author';
+  authorEl.textContent = author;
+
+  const box = document.createElement('div');
+  box.className = 'chat-voice-player';
+
+  const meta = document.createElement('span');
+  meta.className = 'chat-voice-meta';
+  meta.textContent = `🎙️ رسالة صوتية (${durationSec}ث)`;
+
+  const audio = document.createElement('audio');
+  audio.className = 'chat-voice-audio';
+  audio.controls = true;
+  audio.preload = 'auto';
+  audio.src = audioUrl;
+
+  box.append(meta, audio);
+  wrap.append(authorEl, box);
+  chatMessages.appendChild(wrap);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+
+  if (kind === 'partner' && window.innerWidth <= 920 && !chatPanel.classList.contains('is-mobile-open')) {
+    state.unreadMobileChat += 1;
+    updateMobileUnread();
+  }
+  return audio;
+}
+
 function updateMobileUnread() {
   mobileUnreadBadge.textContent = String(state.unreadMobileChat);
   mobileUnreadBadge.classList.toggle('hidden', state.unreadMobileChat === 0);
@@ -389,7 +462,7 @@ function sendChatMessage(text) {
       const replies = [
         'مياو! كلامك لطيف جداً 🐱💖',
         'ههههه «لعبة Meriem» أمتع غرفة في العالم! 👑✨',
-        'يلا نلعب صراحة وجرأة أنا جاهز للتحدي! 🔥🐾',
+        'يلا نلعب صراحة وجرأة أو سباق الإيموجي! 🔥🐾',
         'أنت أروع شريك لعب اليوم 🌸🎀',
       ];
       appendChatMessage('partner', `${state.partner.avatar} ${state.partner.name}`, replies[Math.floor(Math.random() * replies.length)]);
@@ -423,7 +496,7 @@ transport.on('peerConnected', ({ mode }) => {
     };
     renderHUD();
     appendChatMessage('system', '', '🐱 انضم «مشمش» ليلعب معك في لعبة Meriem بوضع التجربة!');
-    appendChatMessage('partner', '🐱 مشمش', 'أهلاً بك في «لعبة Meriem»! جرّب لعبة «صراحة وجرأة الأسطورية» الآن وخلّينا نشوف مين أجرأ 👑🔥');
+    appendChatMessage('partner', '🐱 مشمش', 'أهلاً بك في «لعبة Meriem»! صار عندنا 6 ألعاب + مايك ورسائل صوتية 🎙️👑 اختر لعبة وخلّينا نبدأ!');
     sfx.match();
     return;
   }
@@ -440,6 +513,7 @@ transport.on('peerConnected', ({ mode }) => {
 
 transport.on('peerDisconnected', () => {
   const prevName = state.partner.name;
+  voice.reset();
   state.partner.present = false;
   state.partner.name = 'بانتظار الشريك...';
   state.partner.avatar = '☁️';
@@ -451,6 +525,12 @@ transport.on('peerDisconnected', () => {
 transport.on('error', (msg) => {
   showToast(`⚠️ ${msg}`);
 });
+
+async function forwardToGame(gameKey, msg) {
+  await viewReadyPromise;
+  const game = await ensureGame(gameKey);
+  if (game) game.onMessage(msg);
+}
 
 transport.on('message', (msg) => {
   if (!msg || !msg.type) return;
@@ -494,6 +574,11 @@ transport.on('message', (msg) => {
     return;
   }
 
+  if (msg.type.startsWith('voice_')) {
+    voice.onMessage(msg);
+    return;
+  }
+
   if (msg.type === 'nav_game') {
     sfx.pop();
     switchView(msg.view, false);
@@ -503,15 +588,19 @@ transport.on('message', (msg) => {
       td: '🔥💎 صراحة وجرأة الأسطورية',
       draw: '🎨 ارسم وخمّن',
       brain: '🧩 تحدي الذكاء',
+      memory: '🧠 تحدي الذاكرة الباستيل',
+      emoji: '🎬⚡ سباق خمن الإيموجي',
     };
     showToast(`${state.partner.avatar} ${state.partner.name} فتح: ${names[msg.view] || ''}`);
     return;
   }
 
-  if (msg.type.startsWith('sync_')) games.sync.onMessage(msg);
-  else if (msg.type.startsWith('td_')) games.td.onMessage(msg);
-  else if (msg.type.startsWith('draw_')) games.draw.onMessage(msg);
-  else if (msg.type.startsWith('brain_')) games.brain.onMessage(msg);
+  if (msg.type.startsWith('sync_')) forwardToGame('sync', msg);
+  else if (msg.type.startsWith('td_')) forwardToGame('td', msg);
+  else if (msg.type.startsWith('draw_')) forwardToGame('draw', msg);
+  else if (msg.type.startsWith('brain_')) forwardToGame('brain', msg);
+  else if (msg.type.startsWith('mem_')) forwardToGame('memory', msg);
+  else if (msg.type.startsWith('er_')) forwardToGame('emoji', msg);
 });
 
 // ==================== Bind All UI Events ====================
@@ -708,7 +797,7 @@ async function init() {
 
   const hasRelay = await transport.detectRelay();
   transportHint.textContent = hasRelay
-    ? '⚡ متصل بمحرك الغرف المباشر (WebSocket) — جاهز للعب على هواتف 4G!'
+    ? '⚡ متصل بمحرك الغرف المباشر (WebSocket) — جاهز للعب والصوت على هواتف 4G!'
     : '🌐 وضع أونلاين بدون سيرفر (WebRTC P2P) — يعمل مباشرة عبر رابط الغرفة!';
 }
 

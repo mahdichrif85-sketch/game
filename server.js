@@ -134,7 +134,7 @@ function detachSocket(ws, explicitLeave = false) {
   }
 }
 
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 256 * 1024 });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1024 * 1024 });
 
 wss.on('connection', (ws) => {
   ws.isAlive = true;

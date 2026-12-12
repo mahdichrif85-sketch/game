@@ -206,6 +206,36 @@
     <!-- Main Layout: Game Stage + Side Chat -->
     <div class="room-workspace">
       <section class="game-stage-wrapper">
+        <!-- Hybrid Voice Bar (Live Mic Call + 4G Walkie-Talkie) -->
+        <div class="voice-bar" aria-label="التحدث بالمايك والصوت">
+          <button type="button" id="btn-voice-walkie" class="voice-pill voice-walkie" title="سجّل صوتك ويصل فوراً على 4G">🎙️ رسالة صوتية</button>
+          <button type="button" id="btn-voice-call" class="voice-pill voice-call" title="مكالمة صوتية مباشرة طوال اللعب">🎧 مكالمة صوتية</button>
+          <button type="button" id="btn-voice-mute" class="voice-pill hidden" title="كتم أو فتح المايك">🎤 المايك مفتوح</button>
+          <button type="button" id="btn-voice-autoplay" class="voice-pill voice-auto is-active" title="تشغيل الرسائل الصوتية تلقائياً فور وصولها">🔊 تشغيل تلقائي</button>
+        </div>
+
+        <!-- Live Recording Pill -->
+        <div id="voice-rec-bar" class="voice-alert-bar voice-rec-bar hidden">
+          <span class="rec-dot" aria-hidden="true"></span>
+          <strong>جاري التسجيل... <span id="voice-rec-timer">0:00</span></strong>
+          <div class="voice-alert-actions">
+            <button type="button" id="btn-voice-rec-send" class="btn btn-primary btn-sm">✅ إرسال الآن</button>
+            <button type="button" id="btn-voice-rec-cancel" class="btn btn-soft btn-sm">✕ إلغاء</button>
+          </div>
+        </div>
+
+        <!-- Incoming Live Call Banner -->
+        <div id="voice-incoming-banner" class="voice-alert-bar voice-incoming hidden">
+          <strong id="voice-incoming-text">🎧 مكالمة صوتية واردة!</strong>
+          <div class="voice-alert-actions">
+            <button type="button" id="btn-voice-accept" class="btn btn-mint btn-sm">✅ قبول المكالمة</button>
+            <button type="button" id="btn-voice-decline" class="btn btn-soft btn-sm">✕ رفض</button>
+          </div>
+        </div>
+
+        <!-- Speaking Now Auto-Play Pill -->
+        <div id="voice-speaking-banner" class="voice-speaking-banner hidden">🔊 جاري تشغيل الصوت...</div>
+
         <!-- Quick Floating Reactions Bar -->
         <div class="reactions-bar" aria-label="إرسال تفاعلات سريعة">
           <span class="reactions-label">تفاعل:</span>
@@ -291,6 +321,28 @@
                     <span class="game-tag">ذكاء وتحدي</span>
                     <h3>أربع في صف + X-O اللانهائية</h3>
                     <p>مواجهتان سريعتان وحماسيتان: 4 في صف الكلاسيكية و X-O اللانهائية بدون تعادل!</p>
+                  </div>
+                  <span class="game-card-cta">ابدأ اللعب ←</span>
+                </button>
+
+                <button type="button" class="game-card card-lavender" data-launch-game="memory">
+                  <span class="featured-ribbon ribbon-new">✨ جديد</span>
+                  <div class="game-card-icon">🧠</div>
+                  <div class="game-card-body">
+                    <span class="game-tag">ذاكرة وكومبو</span>
+                    <h3>تحدي الذاكرة الباستيل</h3>
+                    <p>اكشف الأزواج المتشابهة قبل شريكك! كل مطابقة تمنحك دوراً إضافياً وكومبو حماسي!</p>
+                  </div>
+                  <span class="game-card-cta">ابدأ اللعب ←</span>
+                </button>
+
+                <button type="button" class="game-card card-peach" data-launch-game="emoji">
+                  <span class="featured-ribbon ribbon-new">⚡ جديد</span>
+                  <div class="game-card-icon">🎬</div>
+                  <div class="game-card-body">
+                    <span class="game-tag">سباق سرعة</span>
+                    <h3>سباق خمن الإيموجي</h3>
+                    <p>42 لغز إيموجي لأفلام وأكلات ومواقف! من يضغط الإجابة الصحيحة أولاً يخطف النقاط!</p>
                   </div>
                   <span class="game-card-cta">ابدأ اللعب ←</span>
                 </button>
@@ -706,6 +758,88 @@
               <button type="button" id="btn-brain-rematch" class="btn btn-primary">🔄 جولة جديدة</button>
             </div>
           </div>
+
+          <!-- ===== VIEW 5: MEMORY MATCH DUEL (تحدي الذاكرة الباستيل) ===== -->
+          <div id="view-memory" class="stage-view hidden">
+            <div class="game-header-bar">
+              <div>
+                <h2>🧠 تحدي الذاكرة الباستيل</h2>
+                <p id="mem-turn-text" class="game-sub">اكشف البطاقات المتشابهة واجمع أكبر عدد من الأزواج!</p>
+              </div>
+              <div class="mode-switch-pills" role="group" aria-label="حجم لوحة الذاكرة">
+                <button type="button" class="mode-pill is-active" data-mem-size="8">4×4 سريع</button>
+                <button type="button" class="mode-pill" data-mem-size="10">4×5 تحدي</button>
+              </div>
+            </div>
+
+            <div class="brain-scoreboard">
+              <div class="brain-player-tag" id="mem-p1-tag">
+                <span class="disc-sample disc-p1"></span>
+                <span id="mem-p1-label">لاعب 1</span>
+                <strong id="mem-p1-score">0</strong>
+              </div>
+              <span class="brain-vs">VS</span>
+              <div class="brain-player-tag" id="mem-p2-tag">
+                <span class="disc-sample disc-p2"></span>
+                <span id="mem-p2-label">لاعب 2</span>
+                <strong id="mem-p2-score">0</strong>
+              </div>
+            </div>
+
+            <div id="mem-board" class="mem-board" aria-label="لوحة تحدي الذاكرة"></div>
+
+            <div id="mem-result-bar" class="brain-result-bar hidden">
+              <strong id="mem-result-text">🎉 فائز!</strong>
+              <button type="button" id="btn-mem-rematch" class="btn btn-primary">🔄 جولة جديدة</button>
+            </div>
+          </div>
+
+          <!-- ===== VIEW 6: EMOJI SPEED RACE (سباق خمن الإيموجي) ===== -->
+          <div id="view-emoji" class="stage-view hidden">
+            <div class="game-header-bar">
+              <div>
+                <h2>🎬⚡ سباق خمن الإيموجي</h2>
+                <p class="game-sub">من أسرع في فك لغز الإيموجي؟ الإجابة الخاطئة تجمّدك 1.4 ثانية!</p>
+              </div>
+              <div class="game-pill-stats">
+                <span id="er-round-pill" class="stat-pill">جولة 1 / 8</span>
+                <span id="er-timer-pill" class="stat-pill pill-butter">⏱ 15</span>
+              </div>
+            </div>
+
+            <div class="brain-scoreboard">
+              <div class="brain-player-tag">
+                <span class="disc-sample disc-p1"></span>
+                <span id="er-p1-label">لاعب 1</span>
+                <strong id="er-p1-score">0</strong>
+              </div>
+              <span class="brain-vs">⚡</span>
+              <div class="brain-player-tag">
+                <span class="disc-sample disc-p2"></span>
+                <span id="er-p2-label">لاعب 2</span>
+                <strong id="er-p2-score">0</strong>
+              </div>
+            </div>
+
+            <div id="er-play-area" class="er-play-area">
+              <div class="er-clue-card">
+                <span id="er-cat" class="q-cat-pill">أفلام وكرتون 🎬</span>
+                <div id="er-clue" class="er-clue-emojis">🦁 👑 🌅</div>
+                <div id="er-feedback" class="er-feedback">⚡ من يضغط الإجابة الصحيحة أولاً يفوز بالنقاط!</div>
+              </div>
+              <div id="er-options" class="er-options-grid"></div>
+            </div>
+
+            <div id="er-summary" class="td-phase-card hidden">
+              <div id="er-final-emoji" class="result-big-emoji">🏆⚡</div>
+              <h3 id="er-final-title" class="td-phase-title">نتيجة السباق!</h3>
+              <p id="er-final-desc" class="td-caption"></p>
+              <div class="summary-actions">
+                <button type="button" id="btn-er-replay" class="btn btn-primary">🔄 سباق جديد</button>
+                <button type="button" class="btn btn-soft" data-back-hub>🏠 اختيار لعبة أخرى</button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -789,10 +923,9 @@
         </form>
       </div>
       <ul class="help-list">
-        <li><strong>🔥💎 صراحة وجرأة الأسطورية:</strong> أديرَا عجلة القدر! الفائز يختار صراحة أو جرأة (ممنوع الهروب للصراحة 3 مرات متتالية!)، والسائل يختار أقوى فخ من 3 أو يكتب فخّه السري! ولكل لاعب 3 قوى سحرية: <strong>اعكسها عليه 🔄</strong>، <strong>درع تخطي 🛡️</strong>، و<strong>مضاعفة ×2 ⚡</strong> — مع كاشف كذب وعقوبات لطيفة في سباق التاج إلى 150 نقطة!</li>
-        <li><strong>💞 اختبار التوافق:</strong> تختاران إجابتكما بالسر ثم تُكشف معاً وتحسبان نسبة توافقكما!</li>
-        <li><strong>🎨 ارسم وخمّن:</strong> أحدكما يرسم الكلمة مباشرة والآخر يراها ويخمنها قبل انتهاء الوقت.</li>
-        <li><strong>🧩 تحدي الذكاء:</strong> أربع في صف أو X-O اللانهائية التي لا تعرف التعادل!</li>
+        <li><strong>🎙️ التحدث بالمايك:</strong> اضغط <strong>«🎙️ رسالة صوتية»</strong> لووكي-توكي فوري مضمون 100% على 4G، أو <strong>«🎧 مكالمة صوتية»</strong> للحديث المباشر طوال اللعب!</li>
+        <li><strong>🔥💎 صراحة وجرأة الأسطورية:</strong> أديرَا عجلة القدر، اختارا فخاخاً سرية، واستخدما بطاقة <strong>اعكسها عليه 🔄</strong> وكاشف الكذب في سباق التاج إلى 150 نقطة!</li>
+        <li><strong>💞 اختبار التوافق + 🎨 ارسم وخمّن + 🧩 4 في صف / X-O + 🧠 تحدي الذاكرة + 🎬 سباق الإيموجي:</strong> 6 ألعاب متزامنة لحظياً تُحمَّل بسرعة فائقة على 4G!</li>
       </ul>
       <form method="dialog" class="dialog-actions">
         <button type="submit" value="ok" class="btn btn-primary" autofocus>فهمت، لنلعب! ✨</button>
