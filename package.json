@@ -1,8 +1,8 @@
 {
-  "name": "sahaba-duo-games",
+  "name": "meriem-game",
   "version": "1.0.0",
   "type": "module",
-  "description": "لعبة مريم 👑💖 — ألعاب باستيل أونلاين وصراحة وجرأة الأسطورية للثنائيات",
+  "description": "لعبة Meriem 👑💖 — ألعاب باستيل أونلاين وصراحة وجرأة الأسطورية للثنائيات",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

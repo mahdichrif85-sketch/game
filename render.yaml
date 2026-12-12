@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: sahaba-duo-games
+    name: meriem
     runtime: node
     plan: free
     region: frankfurt

@@ -869,7 +869,7 @@ export function createTruthDareGame(ctx) {
       showResultPhase({
         emoji: wonCrown ? '👑🏆' : '🎉⭐',
         title: wonCrown
-          ? `👑 ${targetP.name} يتوّج بطل لعبة مريم بـ ${pts[targetRole]} نقطة!!`
+          ? `👑 ${targetP.name} يتوّج بطل لعبة Meriem بـ ${pts[targetRole]} نقطة!!`
           : `أداء أسطوري من ${targetP.avatar} ${targetP.name}! (+${gained} نقطة)`,
         desc: streaks[targetRole] >= 2
           ? `🔥 سلسلة مشتعلة (${streaks[targetRole]} جولات متتالية)! بونص الشجاعة مفعّل!`

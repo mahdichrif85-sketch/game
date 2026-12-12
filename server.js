@@ -271,5 +271,5 @@ const interval = setInterval(() => {
 wss.on('close', () => clearInterval(interval));
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`👑  لعبة مريم تعمل على: http://localhost:${PORT}`);
+  console.log(`👑  لعبة Meriem تعمل على: http://localhost:${PORT}`);
 });

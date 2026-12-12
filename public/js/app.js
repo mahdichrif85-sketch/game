@@ -220,7 +220,7 @@ function renderPickers() {
 
 function ensurePlayerName() {
   const typed = nameInput.value.trim();
-  state.me.name = typed || (transport.role === 'guest' ? 'مريم' : 'صاحب الغرفة');
+  state.me.name = typed || (transport.role === 'guest' ? 'Meriem' : 'صاحب الغرفة');
   saveProfile();
 }
 
@@ -254,7 +254,7 @@ async function copyText(text, successMsg) {
 
 function shareWhatsApp() {
   const link = getInviteLink();
-  const text = `تعالي نلعب معاً في «لعبة مريم» 👑💖\nادخلي مباشرة من هذا الرابط:\n${link}\n(كود الغرفة: ${transport.code})`;
+  const text = `تعالي نلعب معاً في «لعبة Meriem» 👑💖\nادخلي مباشرة من هذا الرابط:\n${link}\n(كود الغرفة: ${transport.code})`;
   window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
 }
 
@@ -388,7 +388,7 @@ function sendChatMessage(text) {
     setTimeout(() => {
       const replies = [
         'مياو! كلامك لطيف جداً 🐱💖',
-        'ههههه «لعبة مريم» أمتع غرفة في العالم! 👑✨',
+        'ههههه «لعبة Meriem» أمتع غرفة في العالم! 👑✨',
         'يلا نلعب صراحة وجرأة أنا جاهز للتحدي! 🔥🐾',
         'أنت أروع شريك لعب اليوم 🌸🎀',
       ];
@@ -422,8 +422,8 @@ transport.on('peerConnected', ({ mode }) => {
       present: true,
     };
     renderHUD();
-    appendChatMessage('system', '', '🐱 انضم «مشمش» ليلعب معك في لعبة مريم بوضع التجربة!');
-    appendChatMessage('partner', '🐱 مشمش', 'أهلاً بك في «لعبة مريم»! جرّب لعبة «صراحة وجرأة الأسطورية» الآن وخلّينا نشوف مين أجرأ 👑🔥');
+    appendChatMessage('system', '', '🐱 انضم «مشمش» ليلعب معك في لعبة Meriem بوضع التجربة!');
+    appendChatMessage('partner', '🐱 مشمش', 'أهلاً بك في «لعبة Meriem»! جرّب لعبة «صراحة وجرأة الأسطورية» الآن وخلّينا نشوف مين أجرأ 👑🔥');
     sfx.match();
     return;
   }
@@ -467,7 +467,7 @@ transport.on('message', (msg) => {
       sfx.win();
       launchConfetti(50);
       spawnFloatingEmoji('💖', 5);
-      showToast(`🎉 انضم ${state.partner.avatar} ${state.partner.name} إلى لعبة مريم!`);
+      showToast(`🎉 انضم ${state.partner.avatar} ${state.partner.name} إلى لعبة Meriem!`);
       appendChatMessage('system', '', `👑 دخل ${state.partner.avatar} ${state.partner.name} الغرفة! اختارا لعبة وابدآ المرح`);
       if (inviteDialog.open) inviteDialog.close();
 
@@ -545,7 +545,7 @@ function bindEvents() {
       const code = generateRoomCode();
       await transport.createRoom(code);
       enterRoomScreen();
-      appendChatMessage('system', '', `👑 تم إنشاء غرفة «لعبة مريم» بكود ${code} — أرسل الرابط لشريكك لينضم فوراً!`);
+      appendChatMessage('system', '', `👑 تم إنشاء غرفة «لعبة Meriem» بكود ${code} — أرسل الرابط لشريكك لينضم فوراً!`);
       sfx.match();
     } catch (err) {
       showToast(`⚠️ ${err.message || 'تعذر إنشاء الغرفة'}`);
@@ -565,7 +565,7 @@ function bindEvents() {
     try {
       await transport.joinRoom(code);
       enterRoomScreen();
-      appendChatMessage('system', '', `🎀 دخلت غرفة لعبة مريم (${code})!`);
+      appendChatMessage('system', '', `🎀 دخلت غرفة لعبة Meriem (${code})!`);
     } catch (err) {
       showToast(`⚠️ ${err.message || 'تعذر الدخول للغرفة'}`);
     } finally {
@@ -618,7 +618,7 @@ function bindEvents() {
     copyText(transport.code || '', '📋 تم نسخ كود الغرفة!');
   });
   document.getElementById('btn-copy-link-inline').addEventListener('click', () => {
-    copyText(getInviteLink(), '🔗 تم نسخ رابط دعوة «لعبة مريم»! أرسله لها الآن');
+    copyText(getInviteLink(), '🔗 تم نسخ رابط دعوة «لعبة Meriem»! أرسله لها الآن');
   });
   document.getElementById('btn-whatsapp-inline').addEventListener('click', shareWhatsApp);
   document.getElementById('btn-dialog-copy-link').addEventListener('click', () => {
