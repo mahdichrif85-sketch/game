@@ -1,12 +1,12 @@
 // ============================================================================
-// سحابة لاثنين ☁️✨ — Main Application Controller
+// لعبة مريم 👑💖 — Main Application Controller
 // ============================================================================
 
 import { AVATARS, PROFILE_COLORS } from './data.js';
 import { sfx, spawnFloatingEmoji, launchConfetti, showToast } from './sound.js';
 import { RoomTransport, generateRoomCode, cleanRoomCode } from './network.js';
 import { createSyncQuiz } from './games/syncQuiz.js';
-import { createCardsGame } from './games/cardsGame.js';
+import { createTruthDareGame } from './games/truthDare.js';
 import { createDrawGame } from './games/drawGame.js';
 import { createBrainGame } from './games/brainGame.js';
 
@@ -32,7 +32,7 @@ const state = {
     present: false,
   },
   theme: 'strawberry',
-  activeView: 'hub', // 'hub' | 'sync' | 'cards' | 'draw' | 'brain'
+  activeView: 'hub', // 'hub' | 'sync' | 'td' | 'draw' | 'brain'
   pendingInviteCode: null,
   unreadMobileChat: 0,
 };
@@ -109,7 +109,7 @@ const gameCtx = {
 
 const games = {
   sync: createSyncQuiz(gameCtx),
-  cards: createCardsGame(gameCtx),
+  td: createTruthDareGame(gameCtx),
   draw: createDrawGame(gameCtx),
   brain: createBrainGame(gameCtx),
 };
@@ -118,14 +118,12 @@ const games = {
 function setupNativeDialogs() {
   const dialogs = document.querySelectorAll('dialog[closedby="any"]');
 
-  // Reset returnValue on close so stale button values never leak across opens
   dialogs.forEach((d) => {
     d.addEventListener('close', () => {
       d.returnValue = '';
     });
   });
 
-  // Progressive fallback for browsers without native closedby="any" (e.g. Safari)
   if (!('closedBy' in HTMLDialogElement.prototype)) {
     const outside = (e, dialog) => {
       const r = dialog.getBoundingClientRect();
@@ -146,7 +144,7 @@ function setupNativeDialogs() {
 // ==================== Profile, Theme & Sound Setup ====================
 function loadSavedProfile() {
   try {
-    const saved = JSON.parse(localStorage.getItem('sahaba_profile_v1') || '{}');
+    const saved = JSON.parse(localStorage.getItem('maryam_profile_v1') || localStorage.getItem('sahaba_profile_v1') || '{}');
     if (saved.name) state.me.name = saved.name;
     if (saved.avatar && AVATARS.includes(saved.avatar)) state.me.avatar = saved.avatar;
     if (saved.color) state.me.color = saved.color;
@@ -158,7 +156,7 @@ function loadSavedProfile() {
 
 function saveProfile() {
   try {
-    localStorage.setItem('sahaba_profile_v1', JSON.stringify({
+    localStorage.setItem('maryam_profile_v1', JSON.stringify({
       name: state.me.name,
       avatar: state.me.avatar,
       color: state.me.color,
@@ -222,7 +220,7 @@ function renderPickers() {
 
 function ensurePlayerName() {
   const typed = nameInput.value.trim();
-  state.me.name = typed || (transport.role === 'guest' ? 'ضيف لطيف' : 'صاحب السحابة');
+  state.me.name = typed || (transport.role === 'guest' ? 'مريم' : 'صاحب الغرفة');
   saveProfile();
 }
 
@@ -243,7 +241,6 @@ async function copyText(text, successMsg) {
     sfx.pop();
     showToast(successMsg);
   } catch {
-    // Fallback copy via temporary input
     const tmp = document.createElement('input');
     tmp.value = text;
     document.body.appendChild(tmp);
@@ -257,7 +254,7 @@ async function copyText(text, successMsg) {
 
 function shareWhatsApp() {
   const link = getInviteLink();
-  const text = `تعالي نلعب معاً في «سحابة لاثنين» ☁️💖\nادخلي مباشرة من هذا الرابط:\n${link}\n(كود الغرفة: ${transport.code})`;
+  const text = `تعالي نلعب معاً في «لعبة مريم» 👑💖\nادخلي مباشرة من هذا الرابط:\n${link}\n(كود الغرفة: ${transport.code})`;
   window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
 }
 
@@ -270,8 +267,8 @@ function openInviteDialog() {
   dialogRoomCode.textContent = transport.code || '------';
   dialogInviteUrl.value = getInviteLink();
   dialogNetNote.textContent = transport.mode === 'ws'
-    ? '⚡ الغرفة تعمل عبر سيرفر WebSocket المباشر (اتصال فائق الاستقرار للجوال والكمبيوتر).'
-    : '🌐 الغرفة تعمل عبر اتصال مباشر P2P (WebRTC) بدون سيرفر — تأكد أن الصفحة تبقى مفتوحة أثناء انتظار الشريك.';
+    ? '⚡ الغرفة تعمل عبر سيرفر WebSocket المباشر (اتصال فائق الاستقرار لهواتف 4G والكمبيوتر).'
+    : '🌐 الغرفة تعمل عبر اتصال مباشر P2P (WebRTC) — تأكد أن الصفحة تبقى مفتوحة أثناء انتظار الشريك.';
   inviteDialog.showModal();
 }
 
@@ -319,7 +316,6 @@ function leaveRoom() {
   roomScreen.classList.add('hidden');
   entryScreen.classList.remove('hidden');
 
-  // Clean URL query param cleanly
   if (location.search.includes('room=')) {
     const cleanUrl = new URL(location.href);
     cleanUrl.searchParams.delete('room');
@@ -333,7 +329,7 @@ function switchView(viewName, broadcast = false) {
   }
   state.activeView = viewName;
 
-  ['hub', 'sync', 'cards', 'draw', 'brain'].forEach((name) => {
+  ['hub', 'sync', 'td', 'draw', 'brain'].forEach((name) => {
     document.getElementById(`view-${name}`).classList.toggle('hidden', name !== viewName);
   });
 
@@ -392,8 +388,8 @@ function sendChatMessage(text) {
     setTimeout(() => {
       const replies = [
         'مياو! كلامك لطيف جداً 🐱💖',
-        'ههههه أحب أجواء هالغرفة! ☁️✨',
-        'يلا نلعب جولة ثانية أنا متحمس! 🔥🐾',
+        'ههههه «لعبة مريم» أمتع غرفة في العالم! 👑✨',
+        'يلا نلعب صراحة وجرأة أنا جاهز للتحدي! 🔥🐾',
         'أنت أروع شريك لعب اليوم 🌸🎀',
       ];
       appendChatMessage('partner', `${state.partner.avatar} ${state.partner.name}`, replies[Math.floor(Math.random() * replies.length)]);
@@ -426,13 +422,12 @@ transport.on('peerConnected', ({ mode }) => {
       present: true,
     };
     renderHUD();
-    appendChatMessage('system', '', '🐱 انضم «مشمش» ليلعب معك كل الألعاب في وضع التجربة!');
-    appendChatMessage('partner', '🐱 مشمش', 'أهلاً بك في سحابة لاثنين! اختر أي لعبة من القائمة وخلّينا نبدأ ☁️✨');
+    appendChatMessage('system', '', '🐱 انضم «مشمش» ليلعب معك في لعبة مريم بوضع التجربة!');
+    appendChatMessage('partner', '🐱 مشمش', 'أهلاً بك في «لعبة مريم»! جرّب لعبة «صراحة وجرأة الأسطورية» الآن وخلّينا نشوف مين أجرأ 👑🔥');
     sfx.match();
     return;
   }
 
-  // Exchange profile greeting immediately upon real P2P/WS connection
   transport.send({
     type: 'hello',
     profile: {
@@ -472,11 +467,10 @@ transport.on('message', (msg) => {
       sfx.win();
       launchConfetti(50);
       spawnFloatingEmoji('💖', 5);
-      showToast(`🎉 انضم ${state.partner.avatar} ${state.partner.name} إلى الغرفة!`);
-      appendChatMessage('system', '', `✨ دخل ${state.partner.avatar} ${state.partner.name} الغرفة! اختارا لعبة وابدآ المرح`);
+      showToast(`🎉 انضم ${state.partner.avatar} ${state.partner.name} إلى لعبة مريم!`);
+      appendChatMessage('system', '', `👑 دخل ${state.partner.avatar} ${state.partner.name} الغرفة! اختارا لعبة وابدآ المرح`);
       if (inviteDialog.open) inviteDialog.close();
 
-      // Host syncs current active view so late joiner lands on the same game
       if (transport.role === 'host' && state.activeView !== 'hub') {
         transport.send({ type: 'nav_game', view: state.activeView });
       }
@@ -506,7 +500,7 @@ transport.on('message', (msg) => {
     const names = {
       hub: 'قائمة الألعاب 🏠',
       sync: '💞 اختبار التوافق',
-      cards: '🃏 بطاقات السوالف',
+      td: '🔥💎 صراحة وجرأة الأسطورية',
       draw: '🎨 ارسم وخمّن',
       brain: '🧩 تحدي الذكاء',
     };
@@ -514,16 +508,14 @@ transport.on('message', (msg) => {
     return;
   }
 
-  // Forward game-specific messages
   if (msg.type.startsWith('sync_')) games.sync.onMessage(msg);
-  else if (msg.type.startsWith('cards_')) games.cards.onMessage(msg);
+  else if (msg.type.startsWith('td_')) games.td.onMessage(msg);
   else if (msg.type.startsWith('draw_')) games.draw.onMessage(msg);
   else if (msg.type.startsWith('brain_')) games.brain.onMessage(msg);
 });
 
 // ==================== Bind All UI Events ====================
 function bindEvents() {
-  // Theme buttons
   document.querySelectorAll('[data-set-theme]').forEach((b) => {
     b.addEventListener('click', () => {
       sfx.pop();
@@ -538,7 +530,6 @@ function bindEvents() {
     showToast(`تم تغيير الألوان إلى: ${THEME_NAMES[next]}`);
   });
 
-  // Sound toggles
   const handleSoundToggle = () => {
     sfx.toggleMute();
     updateSoundIcons();
@@ -546,7 +537,6 @@ function bindEvents() {
   document.getElementById('entry-sound-btn').addEventListener('click', handleSoundToggle);
   document.getElementById('btn-room-sound').addEventListener('click', handleSoundToggle);
 
-  // Entry Actions: Create Online Room
   const btnCreate = document.getElementById('btn-create-room');
   btnCreate.addEventListener('click', async () => {
     ensurePlayerName();
@@ -555,7 +545,7 @@ function bindEvents() {
       const code = generateRoomCode();
       await transport.createRoom(code);
       enterRoomScreen();
-      appendChatMessage('system', '', `☁️ تم إنشاء الغرفة بكود ${code} — أرسل الرابط لشريكك لينضم فوراً!`);
+      appendChatMessage('system', '', `👑 تم إنشاء غرفة «لعبة مريم» بكود ${code} — أرسل الرابط لشريكك لينضم فوراً!`);
       sfx.match();
     } catch (err) {
       showToast(`⚠️ ${err.message || 'تعذر إنشاء الغرفة'}`);
@@ -564,7 +554,6 @@ function bindEvents() {
     }
   });
 
-  // Entry Actions: Join Room by Code
   async function joinWithCode(rawCode, triggerBtn) {
     const code = cleanRoomCode(rawCode);
     if (code.length < 4) {
@@ -576,7 +565,7 @@ function bindEvents() {
     try {
       await transport.joinRoom(code);
       enterRoomScreen();
-      appendChatMessage('system', '', `🎀 دخلت الغرفة ${code}!`);
+      appendChatMessage('system', '', `🎀 دخلت غرفة لعبة مريم (${code})!`);
     } catch (err) {
       showToast(`⚠️ ${err.message || 'تعذر الدخول للغرفة'}`);
     } finally {
@@ -600,14 +589,12 @@ function bindEvents() {
     entryDefaultActions.classList.remove('hidden');
   });
 
-  // Entry Actions: Demo Mode with Mishmish
   document.getElementById('btn-demo-mode').addEventListener('click', () => {
     ensurePlayerName();
     enterRoomScreen();
     transport.startDemoMode();
   });
 
-  // Room Top Tools
   btnBackHub.addEventListener('click', () => {
     sfx.pop();
     switchView('hub', true);
@@ -627,12 +614,11 @@ function bindEvents() {
   });
   document.getElementById('btn-leave-room').addEventListener('click', leaveRoom);
 
-  // Inline Waiting Banner & Invite Dialog Buttons
   document.getElementById('btn-copy-code-inline').addEventListener('click', () => {
     copyText(transport.code || '', '📋 تم نسخ كود الغرفة!');
   });
   document.getElementById('btn-copy-link-inline').addEventListener('click', () => {
-    copyText(getInviteLink(), '🔗 تم نسخ رابط الدعوة المباشر! أرسله لها الآن');
+    copyText(getInviteLink(), '🔗 تم نسخ رابط دعوة «لعبة مريم»! أرسله لها الآن');
   });
   document.getElementById('btn-whatsapp-inline').addEventListener('click', shareWhatsApp);
   document.getElementById('btn-dialog-copy-link').addEventListener('click', () => {
@@ -640,7 +626,6 @@ function bindEvents() {
   });
   document.getElementById('btn-dialog-whatsapp').addEventListener('click', shareWhatsApp);
 
-  // Game Hub Cards
   document.querySelectorAll('[data-launch-game]').forEach((card) => {
     card.addEventListener('click', () => {
       if (!state.partner.present && transport.mode !== 'demo') {
@@ -651,7 +636,6 @@ function bindEvents() {
     });
   });
 
-  // Floating Reactions Bar
   document.querySelectorAll('[data-react]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const emoji = btn.dataset.react;
@@ -669,7 +653,6 @@ function bindEvents() {
     transport.send({ type: 'nudge' });
   });
 
-  // Chat Form (IME-safe Enter submit per modern-web-guidance)
   chatForm.addEventListener('submit', (e) => {
     e.preventDefault();
     sendChatMessage(chatInput.value);
@@ -690,7 +673,6 @@ function bindEvents() {
     });
   });
 
-  // Mobile Chat Drawer
   mobileChatToggle.addEventListener('click', () => {
     sfx.pop();
     chatPanel.classList.toggle('is-mobile-open');
@@ -714,7 +696,6 @@ async function init() {
   updateSoundIcons();
   bindEvents();
 
-  // Check if user arrived via ?room=CODE invite URL
   const params = new URLSearchParams(location.search);
   const inviteCode = cleanRoomCode(params.get('room'));
   if (inviteCode.length >= 4) {
@@ -725,10 +706,9 @@ async function init() {
     entryInviteActions.classList.remove('hidden');
   }
 
-  // Detect whether Node WebSocket relay server is active or static P2P hosting
   const hasRelay = await transport.detectRelay();
   transportHint.textContent = hasRelay
-    ? '⚡ متصل بمحرك الغرف المباشر (WebSocket) — جاهز للعب أونلاين!'
+    ? '⚡ متصل بمحرك الغرف المباشر (WebSocket) — جاهز للعب على هواتف 4G!'
     : '🌐 وضع أونلاين بدون سيرفر (WebRTC P2P) — يعمل مباشرة عبر رابط الغرفة!';
 }
 

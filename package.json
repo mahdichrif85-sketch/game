@@ -2,7 +2,7 @@
   "name": "sahaba-duo-games",
   "version": "1.0.0",
   "type": "module",
-  "description": "سحابة لاثنين — غرفة ألعاب باستيل أونلاين للثنائيات",
+  "description": "لعبة مريم 👑💖 — ألعاب باستيل أونلاين وصراحة وجرأة الأسطورية للثنائيات",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

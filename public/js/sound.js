@@ -1,5 +1,5 @@
 // ============================================================================
-// سحابة لاثنين ☁️✨ — Synthesized Cute Sound Effects, Confetti & Floating Emojis
+// لعبة مريم 👑💖 — Synthesized Cute & Dramatic Sound Effects + Confetti
 // ============================================================================
 
 let audioCtx = null;
@@ -26,7 +26,7 @@ function playTone(freq, duration = 0.12, type = 'sine', gainPeak = 0.12, delay =
   osc.type = type;
   osc.frequency.setValueAtTime(freq, now);
   gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.014);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
   osc.connect(gain);
   gain.connect(ctx.destination);
@@ -46,6 +46,29 @@ export const sfx = {
   pop() {
     playTone(540, 0.09, 'sine', 0.1);
     playTone(720, 0.08, 'triangle', 0.07, 0.03);
+  },
+  tick() {
+    playTone(880, 0.035, 'triangle', 0.07);
+  },
+  slam() {
+    playTone(220, 0.16, 'triangle', 0.14);
+    playTone(440, 0.18, 'sine', 0.11, 0.03);
+    playTone(659.25, 0.22, 'sine', 0.1, 0.07);
+  },
+  reverse() {
+    [440, 587.33, 783.99, 1046.5, 783.99, 1174.66].forEach((f, idx) => {
+      playTone(f, 0.12, 'triangle', 0.11, idx * 0.045);
+    });
+  },
+  alarm() {
+    playTone(310, 0.14, 'sawtooth', 0.07);
+    playTone(250, 0.14, 'sawtooth', 0.07, 0.15);
+    playTone(310, 0.16, 'sawtooth', 0.07, 0.3);
+  },
+  levelUp() {
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, idx) => {
+      playTone(f, 0.24, 'triangle', 0.11, idx * 0.065);
+    });
   },
   react() {
     playTone(660, 0.1, 'sine', 0.09);
@@ -114,11 +137,8 @@ export function launchConfetti(burstCount = 55) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  const resize = () => {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-  };
-  resize();
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
 
   const colors = ['#FF8FAB', '#B49EF8', '#6FD3B8', '#FFCF66', '#FFAD87', '#7EC8E3'];
   for (let i = 0; i < burstCount; i++) {
@@ -181,5 +201,5 @@ export function showToast(message) {
     el.style.transform = 'translateY(-8px)';
     el.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
     setTimeout(() => el.remove(), 260);
-  }, 2900);
+  }, 3100);
 }
