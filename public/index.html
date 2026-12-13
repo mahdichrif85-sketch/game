@@ -308,9 +308,9 @@
                 <button type="button" class="game-card card-mint" data-launch-game="draw">
                   <div class="game-card-icon">🎨</div>
                   <div class="game-card-body">
-                    <span class="game-tag">رسم مباشر</span>
+                    <span class="game-tag">رسم مباشر • +220 كلمة</span>
                     <h3>ارسم وخمّن</h3>
-                    <p>ارسم باللمس أو الماوس وشريكك يشاهد رسمك لحظياً ويحاول تخمين الكلمة!</p>
+                    <p>ارسم باللمس أو الماوس وشريكك يشاهد رسمك لحظياً ويخمّن الكلمة من أكثر من 220 كلمة عربية متنوعة!</p>
                   </div>
                   <span class="game-card-cta">ابدأ اللعب ←</span>
                 </button>
@@ -650,13 +650,16 @@
                 <p id="draw-role-banner" class="game-sub">استعد للرسم أو التخمين!</p>
               </div>
               <div class="game-pill-stats">
-                <span id="draw-timer-pill" class="stat-pill pill-butter">⏱ 60</span>
+                <span id="draw-timer-pill" class="stat-pill pill-butter">⏱ 75</span>
                 <span id="draw-round-pill" class="stat-pill">جولة 1</span>
               </div>
             </div>
 
             <div id="draw-word-picker" class="draw-word-picker hidden">
-              <h3>🎨 دورك ترسم! اختر كلمة من هذه الكلمات:</h3>
+              <div class="draw-picker-head">
+                <h3>🎨 دورك ترسم! اختر كلمة من هذه الكلمات (+220 كلمة):</h3>
+                <button type="button" id="btn-draw-reroll" class="btn btn-soft btn-sm">🔄 كلمات أخرى</button>
+              </div>
               <div id="draw-word-choices" class="word-choices-row"></div>
               <form id="draw-custom-word-form" class="custom-word-row">
                 <label for="draw-custom-word-input" class="visually-hidden">أو اكتب كلمتك الخاصة</label>

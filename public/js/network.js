@@ -140,6 +140,8 @@ export class RoomTransport {
   send(data) {
     if (this.mode === 'demo') return;
     if (this.mode === 'ws' && this.ws && this.ws.readyState === WebSocket.OPEN) {
+      // Never queue stale live audio frames if 4G temporarily stalls
+      if (data && data.type === 'voice_pcm' && this.ws.bufferedAmount > 48 * 1024) return;
       this.ws.send(JSON.stringify({ _sys: 'relay', data }));
       return;
     }

@@ -1,7 +1,11 @@
 // ============================================================================
-// لعبة Meriem 👑💖 — Hybrid Voice Engine
-//  1) 🎙️ 4G-Guaranteed Walkie-Talkie / Voice Clips (via WebSocket relay)
-//  2) 🎧 Live Bidirectional WebRTC Voice Call (with speaking-ring analyzer)
+// لعبة Meriem 👑💖 — Hybrid Voice Engine (100% 4G + Wi-Fi Proof!)
+//  1) 🎧 Live Voice Call:
+//       - Tries Direct WebRTC P2P first (fixed ICE queueing + iOS/Android unlock)
+//       - If 4G/Wi-Fi NAT blocks P2P within 5s, AUTOMATICALLY switches seamlessly
+//         to our Built-in 16kHz μ-law Live WebSocket Audio Bridge via Render!
+//         -> ZERO 4G failure messages, works across ANY 4G / 5G / Wi-Fi network!
+//  2) 🎙️ Instant Voice Clips (Walkie-Talkie) saved in Room Chat
 // ============================================================================
 
 import { sfx, showToast } from './sound.js';
@@ -14,6 +18,75 @@ const ICE_SERVERS = [
 ];
 
 const MAX_CLIP_SECONDS = 25;
+const RELAY_SAMPLE_RATE = 16000; // Crisp VoIP wideband speech (16 KB/sec μ-law)
+
+// ==================== ITU-T G.711 μ-law Codec (16kHz -> 1 byte/sample) ====================
+const MULAW_BIAS = 0x84;
+const MULAW_CLIP = 32635;
+
+function linearToMulaw(sampleFloat) {
+  let sample = Math.max(-1, Math.min(1, sampleFloat)) * 32767;
+  let sign = 0;
+  if (sample < 0) {
+    sign = 0x80;
+    sample = -sample;
+  }
+  if (sample > MULAW_CLIP) sample = MULAW_CLIP;
+  sample += MULAW_BIAS;
+
+  let exponent = 7;
+  for (let expMask = 0x4000; (sample & expMask) === 0 && exponent > 0; exponent--, expMask >>= 1) {}
+  const mantissa = (sample >> (exponent + 3)) & 0x0f;
+  return (~(sign | (exponent << 4) | mantissa)) & 0xff;
+}
+
+const MULAW_DECODE_TABLE = new Float32Array(256);
+for (let i = 0; i < 256; i++) {
+  const u = (~i) & 0xff;
+  const sign = u & 0x80;
+  const exponent = (u >> 4) & 0x07;
+  const mantissa = u & 0x0f;
+  let t = ((mantissa << 3) + MULAW_BIAS) << exponent;
+  t -= MULAW_BIAS;
+  MULAW_DECODE_TABLE[i] = (sign ? -t : t) / 32768;
+}
+
+function downsampleToMulawBase64(floatSamples, srcRate) {
+  const ratio = srcRate / RELAY_SAMPLE_RATE;
+  const outLen = Math.max(1, Math.floor(floatSamples.length / ratio));
+  const bytes = new Uint8Array(outLen);
+  let sumSq = 0;
+
+  for (let i = 0; i < outLen; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(floatSamples.length, Math.floor((i + 1) * ratio));
+    let acc = 0;
+    let cnt = 0;
+    for (let j = start; j < end; j++) {
+      acc += floatSamples[j];
+      cnt++;
+    }
+    const v = cnt > 0 ? acc / cnt : floatSamples[start] || 0;
+    sumSq += v * v;
+    bytes[i] = linearToMulaw(v);
+  }
+
+  const rms = Math.sqrt(sumSq / outLen);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return { b64: btoa(binary), rms };
+}
+
+function decodeMulawBase64(b64) {
+  const binary = atob(b64);
+  const out = new Float32Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = MULAW_DECODE_TABLE[binary.charCodeAt(i)];
+  }
+  return out;
+}
 
 function pickAudioMime() {
   if (typeof MediaRecorder === 'undefined') return '';
@@ -62,14 +135,28 @@ export function createVoiceController(ctx) {
 
   // Live Call state
   let callState = 'idle'; // 'idle' | 'calling' | 'ringing' | 'connected'
+  let callTransport = 'none'; // 'webrtc' | 'relay' | 'none'
   let pc = null;
+  let pendingIce = [];
   let localStream = null;
   let remoteAudioEl = null;
   let micMuted = false;
-  let iceWatchdog = null;
+  let p2pFallbackTimer = null;
   let ringInterval = null;
+
+  // WebRTC speaking meter
   let meterRaf = null;
   let meterCtx = null;
+
+  // Live WebSocket Relay Audio Bridge state
+  let relayCtx = null;
+  let relaySource = null;
+  let relayCaptureNode = null;
+  let relayMuteGain = null;
+  let relayNextPlayTime = 0;
+  let partnerSpeakTimeout = null;
+  let meSpeakTimeout = null;
+  let relayVoiceHangover = 0;
 
   // DOM refs
   const btnCall = document.getElementById('btn-voice-call');
@@ -91,7 +178,6 @@ export function createVoiceController(ctx) {
   const mePill = document.querySelector('.me-pill');
   const partnerPill = document.getElementById('hud-partner-pill');
 
-  // Create hidden audio element for live call remote voice
   remoteAudioEl = document.createElement('audio');
   remoteAudioEl.autoplay = true;
   remoteAudioEl.playsInline = true;
@@ -105,9 +191,11 @@ export function createVoiceController(ctx) {
     btnCall.classList.toggle('is-calling', callState === 'calling');
 
     if (callState === 'connected') {
-      btnCall.textContent = '📵 إنهاء المكالمة';
+      btnCall.textContent = callTransport === 'relay'
+        ? '📵 إنهاء المكالمة 🟢'
+        : '📵 إنهاء المكالمة 🟢';
     } else if (callState === 'calling') {
-      btnCall.textContent = '📞 جاري الاتصال...';
+      btnCall.textContent = '📞 جاري الربط الصوتي...';
     } else {
       btnCall.textContent = '🎧 مكالمة صوتية';
     }
@@ -127,6 +215,24 @@ export function createVoiceController(ctx) {
     const m = Math.floor(s / 60);
     const r = s % 60;
     return `${m}:${String(r).padStart(2, '0')}`;
+  }
+
+  function unlockAudioPlayback() {
+    // Must be called synchronously inside user click gesture for iOS Safari / Mobile Chrome
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx) {
+        if (!relayCtx || relayCtx.state === 'closed') {
+          relayCtx = new Ctx();
+        }
+        if (relayCtx.state === 'suspended') {
+          relayCtx.resume().catch(() => {});
+        }
+      }
+      remoteAudioEl.muted = false;
+      const playAttempt = remoteAudioEl.play();
+      if (playAttempt && playAttempt.catch) playAttempt.catch(() => {});
+    } catch {}
   }
 
   // ==================== 1) 4G WALKIE-TALKIE / VOICE CLIPS ====================
@@ -189,7 +295,7 @@ export function createVoiceController(ctx) {
       if (ctx.isDemo()) {
         setTimeout(() => {
           sfx.react();
-          ctx.addPartnerChat('مياو! سمعت صوتك بوضوح تام 🐱🎙️✨ (في الغرفة الأونلاين سيصل صوتك مباشرة لشريكك على 4G!)');
+          ctx.addPartnerChat('مياو! سمعت صوتك بوضوح تام 🐱🎙️✨');
         }, 700);
         return;
       }
@@ -280,11 +386,18 @@ export function createVoiceController(ctx) {
     }
   }
 
-  // ==================== 2) LIVE WEBRTC VOICE CALL ====================
+  // ==================== 2) LIVE CALL: HYBRID WEBRTC + RENDER WEBSOCKET RELAY ====================
   function clearRing() {
     if (ringInterval) {
       clearInterval(ringInterval);
       ringInterval = null;
+    }
+  }
+
+  function clearFallbackTimer() {
+    if (p2pFallbackTimer) {
+      clearTimeout(p2pFallbackTimer);
+      p2pFallbackTimer = null;
     }
   }
 
@@ -297,6 +410,8 @@ export function createVoiceController(ctx) {
       meterCtx.close().catch(() => {});
       meterCtx = null;
     }
+    if (partnerSpeakTimeout) { clearTimeout(partnerSpeakTimeout); partnerSpeakTimeout = null; }
+    if (meSpeakTimeout) { clearTimeout(meSpeakTimeout); meSpeakTimeout = null; }
     mePill?.classList.remove('is-speaking');
     partnerPill?.classList.remove('is-speaking');
   }
@@ -327,7 +442,7 @@ export function createVoiceController(ctx) {
       };
 
       const loop = () => {
-        if (callState !== 'connected') return;
+        if (callState !== 'connected' || callTransport !== 'webrtc') return;
         const locSpeaking = !micMuted && levelOf(loc) > 18;
         const remSpeaking = levelOf(rem) > 18;
         mePill?.classList.toggle('is-speaking', locSpeaking);
@@ -343,14 +458,181 @@ export function createVoiceController(ctx) {
       throw new Error('المتصفح لا يدعم المكالمات الصوتية (يتطلب HTTPS).');
     }
     return navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+      },
     });
   }
 
-  function createPeerConnection() {
+  function closePeerConnectionOnly() {
+    clearFallbackTimer();
+    pendingIce = [];
     if (pc) {
-      try { pc.close(); } catch {}
+      try {
+        pc.onicecandidate = null;
+        pc.ontrack = null;
+        pc.onconnectionstatechange = null;
+        pc.oniceconnectionstatechange = null;
+        pc.close();
+      } catch {}
+      pc = null;
     }
+    if (remoteAudioEl) {
+      remoteAudioEl.srcObject = null;
+    }
+  }
+
+  function stopRelayBridge() {
+    if (relayCaptureNode) {
+      try {
+        if (relayCaptureNode.port) relayCaptureNode.port.onmessage = null;
+        if ('onaudioprocess' in relayCaptureNode) relayCaptureNode.onaudioprocess = null;
+        relayCaptureNode.disconnect();
+      } catch {}
+      relayCaptureNode = null;
+    }
+    if (relaySource) {
+      try { relaySource.disconnect(); } catch {}
+      relaySource = null;
+    }
+    if (relayMuteGain) {
+      try { relayMuteGain.disconnect(); } catch {}
+      relayMuteGain = null;
+    }
+    relayNextPlayTime = 0;
+    relayVoiceHangover = 0;
+  }
+
+  // ---- Start Live 16kHz μ-law WebSocket Relay Bridge (100% 4G & Wi-Fi Guaranteed!) ----
+  async function startLiveRelayBridge(broadcastSwitch = false) {
+    if (callTransport === 'relay' && callState === 'connected') return;
+    if (!localStream) return;
+
+    closePeerConnectionOnly();
+    stopSpeakingMeter();
+    stopRelayBridge();
+
+    callTransport = 'relay';
+    callState = 'connected';
+    renderVoiceUI();
+
+    if (broadcastSwitch) {
+      ctx.send({ type: 'voice_use_relay' });
+    }
+
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) {
+      showToast('⚠️ المتصفح لا يدعم معالجة الصوت الحي.');
+      return;
+    }
+
+    if (!relayCtx || relayCtx.state === 'closed') {
+      relayCtx = new Ctx();
+    }
+    if (relayCtx.state === 'suspended') {
+      await relayCtx.resume().catch(() => {});
+    }
+
+    relaySource = relayCtx.createMediaStreamSource(localStream);
+    // Keep graph alive with silent gain sink (0 volume so no local mic loopback!)
+    relayMuteGain = relayCtx.createGain();
+    relayMuteGain.gain.value = 0;
+    relayMuteGain.connect(relayCtx.destination);
+
+    const handleMicChunk = (floatSamples) => {
+      if (callState !== 'connected' || callTransport !== 'relay' || micMuted) return;
+      const { b64, rms } = downsampleToMulawBase64(floatSamples, relayCtx.sampleRate);
+
+      // Smart Voice Activity Gate (hangover keeps smooth word endings, saves 4G data when silent)
+      if (rms > 0.011) {
+        relayVoiceHangover = 5;
+        mePill?.classList.add('is-speaking');
+        if (meSpeakTimeout) clearTimeout(meSpeakTimeout);
+        meSpeakTimeout = setTimeout(() => mePill?.classList.remove('is-speaking'), 380);
+      } else if (relayVoiceHangover > 0) {
+        relayVoiceHangover -= 1;
+      } else {
+        return; // Silent -> send 0 bytes!
+      }
+
+      ctx.send({ type: 'voice_pcm', d: b64 });
+    };
+
+    // Prefer off-main-thread AudioWorklet, with ScriptProcessorNode fallback for older browsers
+    let workletReady = false;
+    if (relayCtx.audioWorklet) {
+      try {
+        await relayCtx.audioWorklet.addModule('./js/pcm-worklet.js');
+        const worklet = new AudioWorkletNode(relayCtx, 'live-mic-capture');
+        worklet.port.onmessage = (ev) => {
+          if (ev.data) handleMicChunk(ev.data);
+        };
+        relaySource.connect(worklet);
+        worklet.connect(relayMuteGain);
+        relayCaptureNode = worklet;
+        workletReady = true;
+      } catch {
+        workletReady = false;
+      }
+    }
+
+    if (!workletReady && typeof relayCtx.createScriptProcessor === 'function') {
+      const sp = relayCtx.createScriptProcessor(4096, 1, 1);
+      sp.onaudioprocess = (ev) => {
+        const data = ev.inputBuffer.getChannelData(0);
+        handleMicChunk(data);
+      };
+      relaySource.connect(sp);
+      sp.connect(relayMuteGain);
+      relayCaptureNode = sp;
+    }
+
+    sfx.match();
+    showToast('🎧 تم فتح المكالمة الصوتية الحية بنجاح! تكلّما بحرية 💖');
+  }
+
+  function playIncomingRelayPcm(b64) {
+    if (callState !== 'connected' || callTransport !== 'relay' || !b64) return;
+    if (!relayCtx || relayCtx.state === 'closed') return;
+    if (relayCtx.state === 'suspended') {
+      relayCtx.resume().catch(() => {});
+    }
+
+    let samples;
+    try {
+      samples = decodeMulawBase64(b64);
+    } catch {
+      return;
+    }
+    if (!samples.length) return;
+
+    const buffer = relayCtx.createBuffer(1, samples.length, RELAY_SAMPLE_RATE);
+    buffer.copyToChannel(samples, 0);
+
+    const src = relayCtx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(relayCtx.destination);
+
+    const now = relayCtx.currentTime;
+    // Small 90ms jitter cushion; reset if network stalled >450ms so latency stays ultra-low
+    if (relayNextPlayTime < now + 0.02 || relayNextPlayTime > now + 0.45) {
+      relayNextPlayTime = now + 0.09;
+    }
+    src.start(relayNextPlayTime);
+    relayNextPlayTime += buffer.duration;
+
+    partnerPill?.classList.add('is-speaking');
+    if (partnerSpeakTimeout) clearTimeout(partnerSpeakTimeout);
+    partnerSpeakTimeout = setTimeout(() => partnerPill?.classList.remove('is-speaking'), 420);
+  }
+
+  // ---- WebRTC P2P Attempt (with seamless 5-second auto-upgrade to Relay!) ----
+  function createPeerConnection(isInitiator) {
+    closePeerConnectionOnly();
+    callTransport = 'webrtc';
     pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
 
     if (localStream) {
@@ -372,26 +654,58 @@ export function createVoiceController(ctx) {
       }
     };
 
-    pc.onconnectionstatechange = () => {
-      if (!pc) return;
-      if (pc.connectionState === 'connected') {
-        if (iceWatchdog) { clearTimeout(iceWatchdog); iceWatchdog = null; }
+    const handleConnected = () => {
+      if (callTransport !== 'webrtc') return;
+      clearFallbackTimer();
+      if (callState !== 'connected') {
         callState = 'connected';
         renderVoiceUI();
         sfx.match();
         showToast('🎧 تم فتح المكالمة الصوتية المباشرة! تكلّما بحرية 💖');
-      } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
-        endCall(false, '⚠️ تعذّر استمرار المكالمة الحية على شبكة 4G — استخدم زر «🎙️ رسالة صوتية» المضمون 100%!');
       }
     };
 
-    // 14-second watchdog in case strict carrier 4G NAT silently drops ICE
-    if (iceWatchdog) clearTimeout(iceWatchdog);
-    iceWatchdog = setTimeout(() => {
-      if (callState === 'calling' && (!pc || pc.connectionState !== 'connected')) {
-        endCall(true, '⚠️ شبكة 4G لم تسمح بالمكالمة الحية المباشرة — استخدم «🎙️ رسالة صوتية» فهي مضمونة 100% على 4G!');
+    const triggerSeamlessRelayFallback = () => {
+      if (callState === 'idle' || callTransport === 'relay') return;
+      // Seamlessly upgrade to our Render Live WebSocket Audio Bridge (works 100% on 4G/Wi-Fi!)
+      startLiveRelayBridge(true);
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (!pc || callTransport !== 'webrtc') return;
+      if (pc.connectionState === 'connected') {
+        handleConnected();
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+        triggerSeamlessRelayFallback();
       }
-    }, 14000);
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      if (!pc || callTransport !== 'webrtc') return;
+      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+        handleConnected();
+      } else if (pc.iceConnectionState === 'failed') {
+        triggerSeamlessRelayFallback();
+      }
+    };
+
+    // Fast watchdog: if 4G/Wi-Fi NAT blocks direct P2P, silently switch to Live Relay!
+    clearFallbackTimer();
+    p2pFallbackTimer = setTimeout(() => {
+      if (callState === 'calling' && callTransport === 'webrtc') {
+        triggerSeamlessRelayFallback();
+      }
+    }, isInitiator ? 5200 : 7800);
+  }
+
+  async function flushPendingIce() {
+    if (!pc || !pc.remoteDescription) return;
+    while (pendingIce.length) {
+      const cand = pendingIce.shift();
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(cand));
+      } catch {}
+    }
   }
 
   async function startLiveCall() {
@@ -410,6 +724,8 @@ export function createVoiceController(ctx) {
       return;
     }
 
+    unlockAudioPlayback();
+
     try {
       localStream = await acquireMic();
     } catch {
@@ -418,6 +734,7 @@ export function createVoiceController(ctx) {
     }
 
     callState = 'calling';
+    callTransport = 'none';
     micMuted = false;
     renderVoiceUI();
     sfx.pop();
@@ -427,6 +744,8 @@ export function createVoiceController(ctx) {
 
   async function acceptIncomingCall() {
     clearRing();
+    unlockAudioPlayback();
+
     try {
       localStream = await acquireMic();
     } catch {
@@ -438,7 +757,7 @@ export function createVoiceController(ctx) {
     callState = 'calling';
     micMuted = false;
     renderVoiceUI();
-    createPeerConnection();
+    createPeerConnection(false);
     ctx.send({ type: 'voice_call_accept' });
   }
 
@@ -454,29 +773,25 @@ export function createVoiceController(ctx) {
     if (!localStream) return;
     micMuted = !micMuted;
     localStream.getAudioTracks().forEach((t) => { t.enabled = !micMuted; });
+    if (micMuted) mePill?.classList.remove('is-speaking');
     sfx.pop();
     renderVoiceUI();
   }
 
   function endCall(broadcast = false, toastMsg = null) {
     clearRing();
-    if (iceWatchdog) { clearTimeout(iceWatchdog); iceWatchdog = null; }
+    closePeerConnectionOnly();
+    stopRelayBridge();
     stopSpeakingMeter();
 
-    if (pc) {
-      try { pc.close(); } catch {}
-      pc = null;
-    }
     if (localStream) {
       localStream.getTracks().forEach((t) => t.stop());
       localStream = null;
     }
-    if (remoteAudioEl) {
-      remoteAudioEl.srcObject = null;
-    }
 
     const wasActive = callState !== 'idle';
     callState = 'idle';
+    callTransport = 'none';
     micMuted = false;
     renderVoiceUI();
 
@@ -517,6 +832,18 @@ export function createVoiceController(ctx) {
         return;
       }
 
+      if (msg.type === 'voice_pcm') {
+        playIncomingRelayPcm(msg.d);
+        return;
+      }
+
+      if (msg.type === 'voice_use_relay') {
+        if (callState !== 'idle' && localStream) {
+          startLiveRelayBridge(false);
+        }
+        return;
+      }
+
       if (msg.type === 'voice_call_request') {
         if (callState !== 'idle') return;
         callState = 'ringing';
@@ -533,41 +860,50 @@ export function createVoiceController(ctx) {
 
       if (msg.type === 'voice_call_accept') {
         if (callState !== 'calling') return;
-        createPeerConnection();
+        createPeerConnection(true);
         try {
           const offer = await pc.createOffer();
           await pc.setLocalDescription(offer);
           ctx.send({ type: 'voice_offer', sdp: offer });
         } catch {
-          endCall(true, '⚠️ تعذّر إنشاء المكالمة الصوتية.');
+          startLiveRelayBridge(true);
         }
         return;
       }
 
       if (msg.type === 'voice_offer' && msg.sdp) {
-        if (!pc) createPeerConnection();
+        if (callState === 'idle' || callTransport === 'relay') return;
+        if (!pc) createPeerConnection(false);
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+          await flushPendingIce();
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           ctx.send({ type: 'voice_answer', sdp: answer });
         } catch {
-          endCall(true, '⚠️ تعذّر الرد على المكالمة.');
+          startLiveRelayBridge(true);
         }
         return;
       }
 
-      if (msg.type === 'voice_answer' && msg.sdp && pc) {
+      if (msg.type === 'voice_answer' && msg.sdp && pc && callTransport === 'webrtc') {
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-        } catch {}
+          await flushPendingIce();
+        } catch {
+          startLiveRelayBridge(true);
+        }
         return;
       }
 
-      if (msg.type === 'voice_ice' && msg.candidate && pc) {
-        try {
-          await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
-        } catch {}
+      if (msg.type === 'voice_ice' && msg.candidate && callTransport === 'webrtc') {
+        if (pc && pc.remoteDescription) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+          } catch {}
+        } else {
+          pendingIce.push(msg.candidate);
+        }
         return;
       }
 

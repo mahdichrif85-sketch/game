@@ -3231,3 +3231,11 @@ dialog::backdrop {
   border-color: var(--pink-deep);
   opacity: 0.55;
 }
+
+.draw-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}

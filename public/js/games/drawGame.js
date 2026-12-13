@@ -1,9 +1,29 @@
 // ============================================================================
-// Game 3: 🎨 ارسم وخمّن (Real-Time Synced Draw & Guess)
+// Game 3: 🎨 ارسم وخمّن (Real-Time Synced Draw & Guess — 220+ Spoiler-Free Words)
 // ============================================================================
 
 import { DRAW_PALETTE, DRAW_WORDS, BOT_DRAWINGS, normalizeArabic, shuffleArray } from '../data.js';
 import { sfx, launchConfetti, spawnFloatingEmoji, showToast } from '../sound.js';
+
+const ROUND_SECONDS = 75;
+
+function editDistance(a, b) {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const temp = prev[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diag + cost);
+      diag = temp;
+    }
+  }
+  return prev[b.length];
+}
 
 export function createDrawGame(ctx) {
   let roundNum = 1;
@@ -12,14 +32,15 @@ export function createDrawGame(ctx) {
   let secretWord = '';
   let secretCat = '';
   let revealedIndices = new Set();
-  let timeLeft = 60;
+  let usedWords = new Set();
+  let timeLeft = ROUND_SECONDS;
   let timerId = null;
   let botTimers = [];
 
   // Canvas state
   const canvas = document.getElementById('draw-canvas');
   const c2d = canvas.getContext('2d');
-  let strokes = []; // Array of { color, size, points: [{x,y}] }
+  let strokes = [];
   let activeStroke = null;
   let brushColor = DRAW_PALETTE[0];
   let brushSize = 9;
@@ -31,6 +52,7 @@ export function createDrawGame(ctx) {
   const elRoundPill = document.getElementById('draw-round-pill');
   const elWordPicker = document.getElementById('draw-word-picker');
   const elWordChoices = document.getElementById('draw-word-choices');
+  const btnRerollWords = document.getElementById('btn-draw-reroll');
   const customWordForm = document.getElementById('draw-custom-word-form');
   const customWordInput = document.getElementById('draw-custom-word-input');
   const elWaitPicker = document.getElementById('draw-wait-picker');
@@ -56,6 +78,7 @@ export function createDrawGame(ctx) {
   const btnNextRound = document.getElementById('btn-draw-next-round');
 
   // Build color palette swatches
+  elColors.innerHTML = '';
   DRAW_PALETTE.forEach((hex, idx) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -72,7 +95,6 @@ export function createDrawGame(ctx) {
     elColors.appendChild(b);
   });
 
-  // Brush size buttons
   document.querySelectorAll('[data-brush]').forEach((b) => {
     b.addEventListener('click', () => {
       sfx.pop();
@@ -103,6 +125,12 @@ export function createDrawGame(ctx) {
     ctx.send({ type: 'draw_clear' });
   });
 
+  btnRerollWords?.addEventListener('click', () => {
+    if (!isDrawer() || phase !== 'pick') return;
+    sfx.pop();
+    renderWordChoices();
+  });
+
   customWordForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const w = customWordInput.value.trim();
@@ -111,7 +139,7 @@ export function createDrawGame(ctx) {
       return;
     }
     customWordInput.value = '';
-    startDrawingWithWord(w, 'كلمة خاصة ✍️', true);
+    startDrawingWithWord(w, 'كلمة خاصة', true);
   });
 
   btnHint.addEventListener('click', () => {
@@ -241,6 +269,46 @@ export function createDrawGame(ctx) {
   canvas.addEventListener('pointerup', endStroke);
   canvas.addEventListener('pointercancel', endStroke);
 
+  // -------------------- Word Choices (No-Repeat, Diverse Categories) --------------------
+  function renderWordChoices() {
+    let available = DRAW_WORDS.filter((item) => !usedWords.has(item.word));
+    if (available.length < 3) {
+      usedWords.clear();
+      available = [...DRAW_WORDS];
+    }
+
+    // Pick 3 words from distinct categories when possible for great variety!
+    const shuffled = shuffleArray(available);
+    const picked = [];
+    const seenCats = new Set();
+    for (const item of shuffled) {
+      if (picked.length >= 3) break;
+      if (!seenCats.has(item.cat) || shuffled.length < 6) {
+        picked.push(item);
+        seenCats.add(item.cat);
+      }
+    }
+    while (picked.length < 3 && shuffled.length > picked.length) {
+      const next = shuffled.find((x) => !picked.includes(x));
+      if (!next) break;
+      picked.push(next);
+    }
+
+    elWordChoices.innerHTML = '';
+    picked.forEach((item) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'word-choice-btn';
+      const strong = document.createElement('strong');
+      strong.textContent = item.word;
+      const catSpan = document.createElement('span');
+      catSpan.textContent = `التصنيف: ${item.cat}`;
+      b.append(strong, catSpan);
+      b.addEventListener('click', () => startDrawingWithWord(item.word, item.cat, true));
+      elWordChoices.appendChild(b);
+    });
+  }
+
   // -------------------- Round Flow --------------------
   function clearTimers() {
     if (timerId) {
@@ -259,13 +327,13 @@ export function createDrawGame(ctx) {
     secretWord = '';
     secretCat = '';
     revealedIndices = new Set();
-    timeLeft = 60;
+    timeLeft = ROUND_SECONDS;
     strokes = [];
     activeStroke = null;
     redrawAll();
 
     elRoundPill.textContent = `جولة ${roundNum}`;
-    elTimerPill.textContent = '⏱ 60';
+    elTimerPill.textContent = `⏱ ${ROUND_SECONDS}`;
     elResultOverlay.classList.add('hidden');
     elStatusStrip.classList.add('hidden');
     elToolbar.classList.add('hidden');
@@ -282,26 +350,12 @@ export function createDrawGame(ctx) {
     if (isDrawer()) {
       elWaitPicker.classList.add('hidden');
       elWordPicker.classList.remove('hidden');
-      const choices = shuffleArray(DRAW_WORDS).slice(0, 3);
-      elWordChoices.innerHTML = '';
-      choices.forEach((item) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'word-choice-btn';
-        const strong = document.createElement('strong');
-        strong.textContent = item.word;
-        const catSpan = document.createElement('span');
-        catSpan.textContent = item.cat;
-        b.append(strong, catSpan);
-        b.addEventListener('click', () => startDrawingWithWord(item.word, item.cat, true));
-        elWordChoices.appendChild(b);
-      });
+      renderWordChoices();
     } else {
       elWordPicker.classList.add('hidden');
       elWaitPicker.classList.remove('hidden');
       elWaitText.textContent = `${drawerObj.avatar} ${drawerObj.name} يختار كلمة ليرسمها لك الآن...`;
 
-      // Demo Mode: Mishmish picks one of its cute vector drawings and draws it live!
       if (ctx.isDemo()) {
         const sketch = BOT_DRAWINGS[(roundNum - 1) % BOT_DRAWINGS.length];
         botTimers.push(setTimeout(() => {
@@ -321,15 +375,17 @@ export function createDrawGame(ctx) {
     phase = 'drawing';
     secretWord = word;
     secretCat = cat;
+    usedWords.add(word);
     revealedIndices = new Set();
-    timeLeft = 60;
+    timeLeft = ROUND_SECONDS;
     strokes = [];
     redrawAll();
 
     elWordPicker.classList.add('hidden');
     elWaitPicker.classList.add('hidden');
     elStatusStrip.classList.remove('hidden');
-    elCatBadge.textContent = cat;
+    // Clean spoiler-free category text only — NO word emojis!
+    elCatBadge.textContent = `التصنيف: ${cat}`;
     elGuessesLog.classList.remove('hidden');
 
     if (isDrawer()) {
@@ -340,7 +396,6 @@ export function createDrawGame(ctx) {
       btnSkip.classList.remove('hidden');
       elWordDisplay.textContent = `الكلمة: ${secretWord}`;
 
-      // In Demo Mode, Mishmish makes cute guesses while you draw!
       if (ctx.isDemo()) {
         scheduleBotGuesses();
       }
@@ -366,11 +421,12 @@ export function createDrawGame(ctx) {
     const chars = [...secretWord];
     const masked = chars
       .map((ch, idx) => {
-        if (ch === ' ') return '  ';
+        if (ch === ' ') return '   ';
         return revealedIndices.has(idx) ? ch : 'ـ';
       })
       .join(' ');
-    elWordDisplay.textContent = `${masked} (${chars.filter((c) => c !== ' ').length} حروف)`;
+    const letterCount = chars.filter((c) => c !== ' ').length;
+    elWordDisplay.textContent = `${masked} (${letterCount} حروف)`;
   }
 
   function revealOneLetter(broadcast = false) {
@@ -402,12 +458,11 @@ export function createDrawGame(ctx) {
       }
       timeLeft -= 1;
       elTimerPill.textContent = `⏱ ${Math.max(0, timeLeft)}`;
-      if (timeLeft === 25 && isDrawer()) {
+      if (timeLeft === 30 && isDrawer()) {
         revealOneLetter(true);
       }
       if (timeLeft <= 0) {
         clearInterval(timerId);
-        // Host or drawer triggers timeout once
         if (isDrawer() || ctx.isDemo()) {
           finishRound(false, 'انتهى الوقت! ⏰', true);
         }
@@ -418,7 +473,9 @@ export function createDrawGame(ctx) {
   function addGuessChip(authorName, text, cls = '') {
     const chip = document.createElement('span');
     chip.className = `guess-chip ${cls}`.trim();
-    chip.textContent = `${authorName}: ${text}`;
+    chip.textContent = cls === 'is-close'
+      ? `${authorName}: ${text} (🔥 قريب جداً!)`
+      : `${authorName}: ${text}`;
     elGuessesLog.appendChild(chip);
   }
 
@@ -426,12 +483,17 @@ export function createDrawGame(ctx) {
     const normGuess = normalizeArabic(rawGuess);
     const normTarget = normalizeArabic(secretWord);
     const isCorrect = normGuess === normTarget;
+    const isClose = !isCorrect && normTarget.length >= 4 && editDistance(normGuess, normTarget) === 1;
 
-    addGuessChip(ctx.getMe().name, rawGuess, isCorrect ? 'is-correct' : '');
-    ctx.send({ type: 'draw_guess', text: rawGuess, isCorrect });
+    const cls = isCorrect ? 'is-correct' : (isClose ? 'is-close' : '');
+    addGuessChip(ctx.getMe().name, rawGuess, cls);
+    ctx.send({ type: 'draw_guess', text: rawGuess, isCorrect, isClose });
 
     if (isCorrect) {
       finishRound(true, `أحسنت يا ${ctx.getMe().name}! تخمين عبقري 🎉`, true);
+    } else if (isClose) {
+      sfx.pop();
+      showToast('🔥 قريب جداً جداً من الكلمة الصحيحة!');
     } else {
       sfx.soft();
     }
@@ -486,7 +548,7 @@ export function createDrawGame(ctx) {
   }
 
   function scheduleBotGuesses() {
-    const funnyWrong = ['سحابة؟', 'هممم... بطريق؟', 'قريبة جداً! كعكة؟', 'أعرفها!'];
+    const funnyWrong = ['سحابة؟', 'هممم... بطريق؟'];
     botTimers.push(setTimeout(() => {
       if (phase !== 'drawing') return;
       addGuessChip('مشمش', funnyWrong[0]);
@@ -550,7 +612,8 @@ export function createDrawGame(ctx) {
         sfx.soft();
       }
       if (msg.type === 'draw_guess') {
-        addGuessChip(ctx.getPartner().name, msg.text, msg.isCorrect ? 'is-correct' : '');
+        const cls = msg.isCorrect ? 'is-correct' : (msg.isClose ? 'is-close' : '');
+        addGuessChip(ctx.getPartner().name, msg.text, cls);
         if (!msg.isCorrect) sfx.soft();
       }
       if (msg.type === 'draw_finish') {
