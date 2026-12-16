@@ -3149,87 +3149,126 @@ dialog::backdrop {
   border-color: var(--p2-color);
 }
 
-/* ==================== Game 6: Emoji Speed Race ==================== */
-.er-play-area {
+/* ==================== Game 6: Grand Trivia Duel (+1,090 Questions) ==================== */
+.trv-seen-bar {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  background: var(--surface-soft);
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-pill);
+  padding: 5px 14px;
 }
 
-.er-clue-card {
-  background: linear-gradient(145deg, var(--butter-soft), var(--pink-soft), var(--lavender-soft));
+.trv-play-box {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.trv-question-card {
+  background: linear-gradient(145deg, var(--lavender-soft), var(--pink-soft), var(--butter-soft));
   border: 2.5px solid var(--border-strong);
   border-radius: var(--radius-xl);
-  padding: 24px 18px;
+  padding: 22px 18px;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
+  animation: popIn 0.3s ease;
 }
 
-.er-clue-emojis {
-  font-size: clamp(2.4rem, 1.8rem + 3vw, 3.6rem);
-  letter-spacing: 0.16em;
-  line-height: 1.2;
-  animation: popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+.trv-q-text {
+  font-size: clamp(1.18rem, 1rem + 1vw, 1.52rem);
+  line-height: 1.45;
+  max-width: 52ch;
 }
 
-.er-feedback {
-  background: var(--surface-solid);
-  border: 1.5px solid var(--border-soft);
-  border-radius: var(--radius-pill);
-  padding: 5px 15px;
-  font-size: 0.88rem;
-  font-weight: 800;
-  color: var(--ink-muted);
-}
-
-.er-feedback.is-good {
-  background: var(--mint-soft);
-  border-color: var(--mint-deep);
-  color: var(--ink);
-}
-
-.er-feedback.is-bad {
-  background: var(--pink-soft);
-  border-color: var(--pink-deep);
-  color: var(--ink);
-}
-
-.er-options-grid {
+.trv-options-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 11px;
 }
 
-.er-opt-btn {
+.trv-opt-btn {
   background: var(--surface-solid);
   border: 2.5px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  padding: 15px 14px;
+  padding: 14px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
   font-family: 'Baloo Bhaijaan 2', 'Tajawal', sans-serif;
-  font-size: 1.08rem;
+  font-size: 1.04rem;
   font-weight: 800;
-  transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.2s ease, background-color 0.2s ease;
+  transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.2s ease, background-color 0.2s ease, opacity 0.2s ease;
 }
 
-.er-opt-btn:hover:not(:disabled) {
+.trv-opt-btn:hover:not(:disabled) {
   transform: translateY(-3px);
   border-color: var(--pink-deep);
   background: var(--pink-soft);
 }
 
-.er-opt-btn.is-correct {
-  background: var(--mint-soft);
-  border-color: var(--mint-deep);
-  transform: scale(1.03);
+.trv-opt-btn.is-picked {
+  background: var(--lavender-soft);
+  border-color: var(--lavender-deep);
+  transform: scale(1.02);
 }
 
-.er-opt-btn.is-wrong {
+.trv-opt-btn.is-correct {
+  background: var(--mint-soft);
+  border-color: var(--mint-deep);
+  box-shadow: 0 0 0 4px rgba(111, 211, 184, 0.28);
+}
+
+.trv-opt-btn.is-wrong {
   background: var(--pink-soft);
   border-color: var(--pink-deep);
-  opacity: 0.55;
+}
+
+.trv-opt-btn.is-eliminated {
+  opacity: 0.25;
+  text-decoration: line-through;
+  transform: scale(0.96);
+}
+
+.trv-sum-stats {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.trv-stat-card {
+  background: var(--surface-soft);
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.trv-stat-pts {
+  font-family: 'Baloo Bhaijaan 2', sans-serif;
+  font-size: 1.65rem;
+  font-weight: 800;
+  color: var(--pink-deep);
+}
+
+.trv-stat-card small {
+  color: var(--ink-muted);
+  font-weight: 700;
+  font-size: 0.84rem;
 }
 
 .draw-picker-head {

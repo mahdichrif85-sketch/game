@@ -15,7 +15,7 @@ const THEME_NAMES = {
   twilight: '🌙 سحابة ليلية',
 };
 
-const ALL_VIEWS = ['hub', 'sync', 'td', 'draw', 'brain', 'memory', 'emoji'];
+const ALL_VIEWS = ['hub', 'sync', 'td', 'draw', 'brain', 'memory', 'trivia'];
 
 const state = {
   me: {
@@ -122,7 +122,7 @@ const GAME_LOADERS = {
   draw: () => import('./games/drawGame.js').then((m) => m.createDrawGame(gameCtx)),
   brain: () => import('./games/brainGame.js').then((m) => m.createBrainGame(gameCtx)),
   memory: () => import('./games/memoryGame.js').then((m) => m.createMemoryGame(gameCtx)),
-  emoji: () => import('./games/emojiRace.js').then((m) => m.createEmojiRaceGame(gameCtx)),
+  trivia: () => import('./games/triviaGame.js').then((m) => m.createTriviaGame(gameCtx)),
 };
 
 const loadedGames = {};
@@ -462,7 +462,7 @@ function sendChatMessage(text) {
       const replies = [
         'مياو! كلامك لطيف جداً 🐱💖',
         'ههههه «لعبة Meriem» أمتع غرفة في العالم! 👑✨',
-        'يلا نلعب صراحة وجرأة أو سباق الإيموجي! 🔥🐾',
+        'يلا نلعب صراحة وجرأة أو تحدي المعلومات الكبرى! 🔥🧠',
         'أنت أروع شريك لعب اليوم 🌸🎀',
       ];
       appendChatMessage('partner', `${state.partner.avatar} ${state.partner.name}`, replies[Math.floor(Math.random() * replies.length)]);
@@ -589,7 +589,7 @@ transport.on('message', (msg) => {
       draw: '🎨 ارسم وخمّن',
       brain: '🧩 تحدي الذكاء',
       memory: '🧠 تحدي الذاكرة الباستيل',
-      emoji: '🎬⚡ سباق خمن الإيموجي',
+      trivia: '🧠🏆 تحدي المعلومات الكبرى',
     };
     showToast(`${state.partner.avatar} ${state.partner.name} فتح: ${names[msg.view] || ''}`);
     return;
@@ -600,7 +600,7 @@ transport.on('message', (msg) => {
   else if (msg.type.startsWith('draw_')) forwardToGame('draw', msg);
   else if (msg.type.startsWith('brain_')) forwardToGame('brain', msg);
   else if (msg.type.startsWith('mem_')) forwardToGame('memory', msg);
-  else if (msg.type.startsWith('er_')) forwardToGame('emoji', msg);
+  else if (msg.type.startsWith('trv_')) forwardToGame('trivia', msg);
 });
 
 // ==================== Bind All UI Events ====================

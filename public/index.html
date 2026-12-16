@@ -336,15 +336,15 @@
                   <span class="game-card-cta">ابدأ اللعب ←</span>
                 </button>
 
-                <button type="button" class="game-card card-peach" data-launch-game="emoji">
-                  <span class="featured-ribbon ribbon-new">⚡ جديد</span>
-                  <div class="game-card-icon">🎬</div>
+                <button type="button" class="game-card card-peach" data-launch-game="trivia">
+                  <span class="featured-ribbon ribbon-new">📚 +1,090 سؤال</span>
+                  <div class="game-card-icon">🏆</div>
                   <div class="game-card-body">
-                    <span class="game-tag">سباق سرعة</span>
-                    <h3>سباق خمن الإيموجي</h3>
-                    <p>42 لغز إيموجي لأفلام وأكلات ومواقف! من يضغط الإجابة الصحيحة أولاً يخطف النقاط!</p>
+                    <span class="game-tag">ثقافة × سرعة × 7 تصنيفات</span>
+                    <h3>تحدي المعلومات الكبرى</h3>
+                    <p>أكثر من 1,090 سؤال عربي منوّع (جغرافيا، علوم، تاريخ، رياضة، أنمي، تقنية وألغاز) مع 3 وسائل مساعدة وسؤال حسم ×2!</p>
                   </div>
-                  <span class="game-card-cta">ابدأ اللعب ←</span>
+                  <span class="game-card-cta">ابدأ التحدي ←</span>
                 </button>
               </div>
             </div>
@@ -797,48 +797,116 @@
             </div>
           </div>
 
-          <!-- ===== VIEW 6: EMOJI SPEED RACE (سباق خمن الإيموجي) ===== -->
-          <div id="view-emoji" class="stage-view hidden">
+          <!-- ===== VIEW 6: GRAND TRIVIA DUEL (تحدي المعلومات الكبرى +1,090 سؤال) ===== -->
+          <div id="view-trivia" class="stage-view hidden">
             <div class="game-header-bar">
               <div>
-                <h2>🎬⚡ سباق خمن الإيموجي</h2>
-                <p class="game-sub">من أسرع في فك لغز الإيموجي؟ الإجابة الخاطئة تجمّدك 1.4 ثانية!</p>
+                <h2>🧠🏆 تحدي المعلومات الكبرى</h2>
+                <p class="game-sub">موسوعة ضخمة منوّعة — أجب بالسر وبسرعة لتخطف البونص وسؤال الحسم ×2!</p>
               </div>
               <div class="game-pill-stats">
-                <span id="er-round-pill" class="stat-pill">جولة 1 / 8</span>
-                <span id="er-timer-pill" class="stat-pill pill-butter">⏱ 15</span>
+                <span id="trv-bank-badge" class="stat-pill pill-pink">📚 1,093 سؤال فريد</span>
+                <span id="trv-progress-pill" class="stat-pill">جاهز</span>
+                <span id="trv-timer-pill" class="stat-pill pill-butter">⏱ 18</span>
               </div>
             </div>
 
-            <div class="brain-scoreboard">
-              <div class="brain-player-tag">
-                <span class="disc-sample disc-p1"></span>
-                <span id="er-p1-label">لاعب 1</span>
-                <strong id="er-p1-score">0</strong>
+            <!-- Setup Lobby -->
+            <div id="trv-setup" class="sync-setup-box">
+              <div class="setup-row">
+                <span class="setup-label">اختر مجال الأسئلة:</span>
+                <div class="chip-group">
+                  <button type="button" class="choice-chip is-selected" data-trv-cat="all">✨ الكل (مختلط شامل)</button>
+                  <button type="button" class="choice-chip" data-trv-cat="geo">🌍 جغرافيا وعالم</button>
+                  <button type="button" class="choice-chip" data-trv-cat="sci">🔬 علوم وفضاء وطبيعة</button>
+                  <button type="button" class="choice-chip" data-trv-cat="hist">🕌 إسلاميات وتاريخ</button>
+                  <button type="button" class="choice-chip" data-trv-cat="sport">⚽ رياضة وكرة قدم</button>
+                  <button type="button" class="choice-chip" data-trv-cat="cult">🎬 ثقافة وأنمي وأدب</button>
+                  <button type="button" class="choice-chip" data-trv-cat="tech">💻 تقنية وألعاب</button>
+                  <button type="button" class="choice-chip" data-trv-cat="fun">🧩 ألغاز ومنوعات</button>
+                </div>
               </div>
-              <span class="brain-vs">⚡</span>
-              <div class="brain-player-tag">
-                <span class="disc-sample disc-p2"></span>
-                <span id="er-p2-label">لاعب 2</span>
-                <strong id="er-p2-score">0</strong>
+
+              <div class="setup-row">
+                <span class="setup-label">عدد الأسئلة في المواجهة:</span>
+                <div class="chip-group">
+                  <button type="button" class="choice-chip is-selected" data-trv-count="10">10 أسئلة (سريع)</button>
+                  <button type="button" class="choice-chip" data-trv-count="15">15 سؤالاً (حماسي)</button>
+                  <button type="button" class="choice-chip" data-trv-count="20">20 سؤالاً (ماراثون!)</button>
+                </div>
+              </div>
+
+              <div class="trv-seen-bar">
+                <span id="trv-seen-text">جاري تحميل الموسوعة...</span>
+                <button type="button" id="btn-trv-reset-seen" class="btn btn-ghost btn-sm">🔄 تصفير السجل</button>
+              </div>
+
+              <button type="button" id="btn-trv-start" class="btn btn-primary btn-lg">
+                <span>🧠 ابدأ تحدي المعلومات الآن!</span>
+              </button>
+            </div>
+
+            <!-- Active Trivia Arena -->
+            <div id="trv-play" class="trv-play-box hidden">
+              <div class="brain-scoreboard">
+                <div class="brain-player-tag">
+                  <span class="disc-sample disc-p1"></span>
+                  <span id="trv-p1-label">لاعب 1</span>
+                  <strong id="trv-p1-score">0</strong>
+                  <span id="trv-p1-streak" class="td-streak-tag"></span>
+                </div>
+                <span class="brain-vs">VS</span>
+                <div class="brain-player-tag">
+                  <span class="disc-sample disc-p2"></span>
+                  <span id="trv-p2-label">لاعب 2</span>
+                  <strong id="trv-p2-score">0</strong>
+                  <span id="trv-p2-streak" class="td-streak-tag"></span>
+                </div>
+              </div>
+
+              <!-- 3 Strategic Lifelines -->
+              <div class="td-powerups-strip" aria-label="وسائل المساعدة">
+                <span class="td-pu-label">وسائل المساعدة:</span>
+                <button type="button" id="btn-trv-5050" class="td-pu-btn">
+                  ✂️ حذف إجابتين <span class="td-pu-count" id="trv-5050-cnt">1</span>
+                </button>
+                <button type="button" id="btn-trv-double" class="td-pu-btn">
+                  ⚡ مضاعفة ×2 <span class="td-pu-count" id="trv-double-cnt">1</span>
+                </button>
+                <button type="button" id="btn-trv-time" class="td-pu-btn">
+                  ⏱️ +10 ثوانٍ <span class="td-pu-count" id="trv-time-cnt">1</span>
+                </button>
+              </div>
+
+              <div id="trv-final-q-banner" class="td-alert-banner hidden">
+                👑 سؤال الحسم الأخير! النقاط مضاعفة ×2 للجميع! 🔥
+              </div>
+
+              <div class="trv-question-card">
+                <span id="trv-q-cat" class="q-cat-pill">🌍 جغرافيا</span>
+                <h3 id="trv-q-text" class="trv-q-text">...</h3>
+                <div id="trv-q-status" class="partner-wait-pill">اختر إجابتك بالسر...</div>
+              </div>
+
+              <div id="trv-options" class="trv-options-grid"></div>
+
+              <div id="trv-reveal" class="reveal-banner hidden">
+                <strong id="trv-reveal-title">...</strong>
+                <p id="trv-reveal-desc"></p>
+                <button type="button" id="btn-trv-next" class="btn btn-primary">
+                  <span>السؤال التالي ←</span>
+                </button>
               </div>
             </div>
 
-            <div id="er-play-area" class="er-play-area">
-              <div class="er-clue-card">
-                <span id="er-cat" class="q-cat-pill">أفلام وكرتون 🎬</span>
-                <div id="er-clue" class="er-clue-emojis">🦁 👑 🌅</div>
-                <div id="er-feedback" class="er-feedback">⚡ من يضغط الإجابة الصحيحة أولاً يفوز بالنقاط!</div>
-              </div>
-              <div id="er-options" class="er-options-grid"></div>
-            </div>
-
-            <div id="er-summary" class="td-phase-card hidden">
-              <div id="er-final-emoji" class="result-big-emoji">🏆⚡</div>
-              <h3 id="er-final-title" class="td-phase-title">نتيجة السباق!</h3>
-              <p id="er-final-desc" class="td-caption"></p>
+            <!-- Final Podium Summary -->
+            <div id="trv-summary" class="td-phase-card hidden">
+              <div id="trv-sum-emoji" class="result-big-emoji">🏆👑</div>
+              <h3 id="trv-sum-title" class="td-phase-title">نتيجة التحدي!</h3>
+              <p id="trv-sum-desc" class="td-caption"></p>
+              <div id="trv-sum-stats" class="trv-sum-stats"></div>
               <div class="summary-actions">
-                <button type="button" id="btn-er-replay" class="btn btn-primary">🔄 سباق جديد</button>
+                <button type="button" id="btn-trv-replay" class="btn btn-primary">🔄 جولة جديدة</button>
                 <button type="button" class="btn btn-soft" data-back-hub>🏠 اختيار لعبة أخرى</button>
               </div>
             </div>
@@ -928,7 +996,7 @@
       <ul class="help-list">
         <li><strong>🎙️ التحدث بالمايك:</strong> اضغط <strong>«🎙️ رسالة صوتية»</strong> لووكي-توكي فوري مضمون 100% على 4G، أو <strong>«🎧 مكالمة صوتية»</strong> للحديث المباشر طوال اللعب!</li>
         <li><strong>🔥💎 صراحة وجرأة الأسطورية:</strong> أديرَا عجلة القدر، اختارا فخاخاً سرية، واستخدما بطاقة <strong>اعكسها عليه 🔄</strong> وكاشف الكذب في سباق التاج إلى 150 نقطة!</li>
-        <li><strong>💞 اختبار التوافق + 🎨 ارسم وخمّن + 🧩 4 في صف / X-O + 🧠 تحدي الذاكرة + 🎬 سباق الإيموجي:</strong> 6 ألعاب متزامنة لحظياً تُحمَّل بسرعة فائقة على 4G!</li>
+        <li><strong>💞 اختبار التوافق + 🎨 ارسم وخمّن (+275 كلمة) + 🧩 4 في صف / X-O + 🧠 تحدي الذاكرة + 🏆 تحدي المعلومات الكبرى (+1,090 سؤال!):</strong> 6 ألعاب متزامنة لحظياً تُحمَّل بسرعة فائقة على 4G!</li>
       </ul>
       <form method="dialog" class="dialog-actions">
         <button type="submit" value="ok" class="btn btn-primary" autofocus>فهمت، لنلعب! ✨</button>
