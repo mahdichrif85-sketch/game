@@ -1,33 +1,62 @@
 // ============================================================================
-// Game 2: 🔥💎 صراحة وجرأة الأسطورية (Truth or Dare Royale for Two)
+// Game 2: 🔥💎 صراحة وجرأة الأسطورية v2 (Truth or Dare Royale — 450+ Encyclopedia!)
 // Features:
+//  - 450+ unique Arabic cards (4 Heat Levels × 4 Mood Packs + 30 Double-Rounds + 35 Penalties)
+//  - Persistent Cross-Session No-Repeat Tracker (localStorage)
 //  - Synchronized 6-Slice Fate Wheel (Host / Guest / ⚡ Double Round)
-//  - 3 Escalating Heat Levels + Auto-Heat Progression
-//  - Anti-Coward Rule (Truth locks after 2 consecutive picks!)
-//  - Asker's Power: Choose from 3 curated traps, Reroll, or Write Secret Custom Trap!
-//  - 3 Strategic Power-Ups per player: 🔄 UNO Reverse, 🛡️ Skip Shield, ⚡ 2x Double
-//  - Live Dare Countdown Timer (+15s generosity button)
-//  - Live Partner Courtroom Verdict + 🚨 Lie Detector re-answer mechanic
-//  - Cute Penalties + Crown Race to 150 pts + Collapsible Match Memory Log
-//  - Full Mishmish AI Demo Bot support!
+//  - Crown Goal Toggle: 150 (Quick) | 250 (Long) | ♾️ Endless Night
+//  - Asker's 4-Offer Trap Picker + Reroll + Secret Custom Trap!
+//  - 4 Strategic Power-Ups per player:
+//      🔄 UNO Reverse, 🛡️ Skip Shield, ⚡ ×2 Double, 🎙️ Voice Challenge (+20 Bonus!)
+//  - 4 Partner Courtroom Verdicts: 👑 Royal (+15 Bonus!), 🏆 Pass, 🚨 Lie Detector, 🐔 Penalty
+//  - Full 2-Player WebSocket Sync + Mishmish Demo Bot!
 // ============================================================================
 
-import { TD_LEVELS, TD_BANK, TD_PENALTIES, TD_BOT_ANSWERS, shuffleArray } from '../data.js';
+import { shuffleArray } from '../data.js';
+import {
+  TD_LEVELS,
+  TD_MOODS,
+  TD_BANK,
+  TD_DOUBLE_CARDS,
+  TD_PENALTIES,
+  TD_BOT_ANSWERS,
+  getTotalTdCardsCount,
+} from '../data/truthDareBank.js';
 import { sfx, launchConfetti, spawnFloatingEmoji, showToast } from '../sound.js';
 
-const CROWN_GOAL = 150;
-// 6 wheel slices (each 60 deg): 0=host, 1=guest, 2=both, 3=host, 4=guest, 5=both
+const SEEN_KEY = 'meriem_td_seen_v1';
+const GOAL_OPTIONS = [150, 250, 0]; // 0 = Endless mode ♾️
 const WHEEL_SLICES = ['host', 'guest', 'both', 'host', 'guest', 'both'];
 
+function loadSeenCards() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(SEEN_KEY) || '[]');
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSeenCards(set) {
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify([...set]));
+  } catch {}
+}
+
 export function createTruthDareGame(ctx) {
+  const totalBankCount = getTotalTdCardsCount();
+  let seenIds = loadSeenCards();
+  let usedPenaltyIdx = new Set();
+
   // Match-wide state
   let round = 1;
-  let heatMode = 'auto'; // 'auto' | 1 | 2 | 3
+  let heatMode = 'auto'; // 'auto' | 1 | 2 | 3 | 4
+  let moodFilter = 'all'; // 'all' | 'love' | 'funny' | 'deep' | 'bold'
+  let crownGoal = 150; // 150 | 250 | 0 (endless)
   let pts = { host: 0, guest: 0 };
   let streaks = { host: 0, guest: 0 };
   let truthRow = { host: 0, guest: 0 };
   let powerups = freshPowerups();
-  let usedIds = new Set();
   let historyLog = [];
   let consecutiveTarget = { role: null, count: 0 };
   let wheelAngle = 0;
@@ -40,6 +69,7 @@ export function createTruthDareGame(ctx) {
   let chosenKind = 'truth'; // 'truth' | 'dare'
   let isMystery = false;
   let isDoubled = false;
+  let voiceBoosted = false;
   let wasReversed = false;
   let lieTriggered = false;
   let activeCard = null;
@@ -54,13 +84,17 @@ export function createTruthDareGame(ctx) {
 
   // DOM References
   const elStatusLine = document.getElementById('td-status-line');
+  const elBankPill = document.getElementById('td-bank-pill');
   const elRoundPill = document.getElementById('td-round-pill');
   const elHeatPill = document.getElementById('td-heat-pill');
+  const btnGoal = document.getElementById('btn-td-goal');
 
   const elP1Name = document.getElementById('td-p1-name');
   const elP2Name = document.getElementById('td-p2-name');
   const elP1Pts = document.getElementById('td-p1-pts');
   const elP2Pts = document.getElementById('td-p2-pts');
+  const elP1Goal = document.getElementById('td-p1-goal');
+  const elP2Goal = document.getElementById('td-p2-goal');
   const elP1Streak = document.getElementById('td-p1-streak');
   const elP2Streak = document.getElementById('td-p2-streak');
   const elP1Bar = document.getElementById('td-p1-bar');
@@ -69,9 +103,11 @@ export function createTruthDareGame(ctx) {
   const btnPuReverse = document.getElementById('btn-td-pu-reverse');
   const btnPuSkip = document.getElementById('btn-td-pu-skip');
   const btnPuDouble = document.getElementById('btn-td-pu-double');
+  const btnPuVoice = document.getElementById('btn-td-pu-voice');
   const elPuReverseCnt = document.getElementById('td-pu-reverse-cnt');
   const elPuSkipCnt = document.getElementById('td-pu-skip-cnt');
   const elPuDoubleCnt = document.getElementById('td-pu-double-cnt');
+  const elPuVoiceCnt = document.getElementById('td-pu-voice-cnt');
 
   const phaseEls = {
     wheel: document.getElementById('td-phase-wheel'),
@@ -121,6 +157,7 @@ export function createTruthDareGame(ctx) {
   const elActivePtsPill = document.getElementById('td-active-pts-pill');
   const elActiveTimerPill = document.getElementById('td-active-timer-pill');
   const elReverseBanner = document.getElementById('td-reverse-banner');
+  const elVoiceBanner = document.getElementById('td-voice-banner');
   const elLieBanner = document.getElementById('td-lie-banner');
   const elChallengeText = document.getElementById('td-challenge-text');
   const elChallengeWho = document.getElementById('td-challenge-who');
@@ -149,11 +186,12 @@ export function createTruthDareGame(ctx) {
   const btnNextRound = document.getElementById('btn-td-next-round');
   const elLogCount = document.getElementById('td-log-count');
   const elLogList = document.getElementById('td-log-list');
+  const elSeenCounter = document.getElementById('td-seen-counter');
 
   function freshPowerups() {
     return {
-      host: { reverse: 1, skip: 1, double: 1 },
-      guest: { reverse: 1, skip: 1, double: 1 },
+      host: { reverse: 1, skip: 1, double: 1, voice: 1 },
+      guest: { reverse: 1, skip: 1, double: 1, voice: 1 },
     };
   }
 
@@ -167,8 +205,9 @@ export function createTruthDareGame(ctx) {
 
   function currentLevel() {
     if (heatMode !== 'auto') return Number(heatMode);
-    if (round >= 7) return 3;
-    if (round >= 4) return 2;
+    if (round >= 7) return 4;
+    if (round >= 5) return 3;
+    if (round >= 3) return 2;
     return 1;
   }
 
@@ -186,11 +225,33 @@ export function createTruthDareGame(ctx) {
   function calcRoundPoints() {
     if (targetRole === 'both') return 25;
     const base = chosenKind === 'dare' ? 35 : 20;
+    const lvlBonus = currentLevel() === 4 ? 10 : 0;
     const streakBonus = (streaks[targetRole] || 0) >= 2 ? 10 : 0;
-    let total = base + streakBonus;
+    const voiceBonus = voiceBoosted ? 20 : 0;
+    let total = base + lvlBonus + streakBonus + voiceBonus;
     if (isMystery) total *= 2;
     if (isDoubled) total *= 2;
     return total;
+  }
+
+  function markCardSeen(cardId) {
+    if (!cardId || String(cardId).startsWith('custom_')) return;
+    seenIds.add(cardId);
+    saveSeenCards(seenIds);
+    updateSeenUI();
+  }
+
+  function updateSeenUI() {
+    elBankPill.textContent = `📚 ${totalBankCount} بطاقة`;
+    elSeenCounter.textContent = `تم لعب ${seenIds.size} من ${totalBankCount} بطاقة (حفظ دائم بدون تكرار!)`;
+  }
+
+  function pickFreshPenalty() {
+    if (usedPenaltyIdx.size >= TD_PENALTIES.length) usedPenaltyIdx.clear();
+    const avail = TD_PENALTIES.map((p, i) => ({ p, i })).filter((x) => !usedPenaltyIdx.has(x.i));
+    const chosen = avail[Math.floor(Math.random() * avail.length)];
+    usedPenaltyIdx.add(chosen.i);
+    return chosen.p;
   }
 
   function showPhase(name) {
@@ -205,20 +266,27 @@ export function createTruthDareGame(ctx) {
     const hostP = playerByRole('host');
     const guestP = playerByRole('guest');
     const lvl = TD_LEVELS[currentLevel()];
+    const goalText = crownGoal > 0 ? `/${crownGoal}` : ' ♾️';
 
     elRoundPill.textContent = `جولة ${round}`;
     elHeatPill.textContent = `${lvl.emoji} ${lvl.name}`;
+    btnGoal.textContent = crownGoal > 0 ? `👑 ${crownGoal}` : '👑 ♾️ مفتوح';
+    const goalPhrase = crownGoal > 0 ? `سباق التاج إلى ${crownGoal} نقطة` : 'وضع السهرة المفتوحة ♾️';
+    elStatusLine.textContent = `${goalPhrase} — ${lvl.badge}`;
 
     elP1Name.textContent = `${hostP.avatar} ${hostP.name}`;
     elP2Name.textContent = `${guestP.avatar} ${guestP.name}`;
     elP1Pts.textContent = String(pts.host);
     elP2Pts.textContent = String(pts.guest);
+    elP1Goal.textContent = goalText;
+    elP2Goal.textContent = goalText;
     elP1Streak.textContent = streaks.host >= 2 ? `🔥${streaks.host}` : '';
     elP2Streak.textContent = streaks.guest >= 2 ? `🔥${streaks.guest}` : '';
-    elP1Bar.style.width = `${Math.min(100, (pts.host / CROWN_GOAL) * 100)}%`;
-    elP2Bar.style.width = `${Math.min(100, (pts.guest / CROWN_GOAL) * 100)}%`;
 
-    // Wheel slice avatars
+    const denom = crownGoal > 0 ? crownGoal : Math.max(150, pts.host, pts.guest);
+    elP1Bar.style.width = `${Math.min(100, (pts.host / denom) * 100)}%`;
+    elP2Bar.style.width = `${Math.min(100, (pts.guest / denom) * 100)}%`;
+
     wl0.textContent = hostP.avatar;
     wl3.textContent = hostP.avatar;
     wl1.textContent = guestP.avatar;
@@ -227,47 +295,76 @@ export function createTruthDareGame(ctx) {
     document.querySelectorAll('[data-td-heat]').forEach((b) => {
       b.classList.toggle('is-active', String(heatMode) === b.dataset.tdHeat);
     });
+    document.querySelectorAll('[data-td-mood]').forEach((b) => {
+      b.classList.toggle('is-active', moodFilter === b.dataset.tdMood);
+    });
 
+    updateSeenUI();
     updatePowerupsUI();
   }
 
   function updatePowerupsUI() {
-    const mine = powerups[ctx.getMyRole()] || { reverse: 0, skip: 0, double: 0 };
+    const mine = powerups[ctx.getMyRole()] || { reverse: 0, skip: 0, double: 0, voice: 0 };
     elPuReverseCnt.textContent = String(mine.reverse);
     elPuSkipCnt.textContent = String(mine.skip);
     elPuDoubleCnt.textContent = String(mine.double);
+    elPuVoiceCnt.textContent = String(mine.voice);
 
-    const isMyActiveSingleTurn = phase === 'play' && targetRole === ctx.getMyRole();
+    const isSinglePlay = phase === 'play' && targetRole !== 'both';
+    const isMyTargetTurn = isSinglePlay && targetRole === ctx.getMyRole();
+    const isMyAskerTurn = isSinglePlay && askerRole === ctx.getMyRole();
 
-    const canReverse = isMyActiveSingleTurn && !wasReversed && mine.reverse > 0;
-    const canSkip = isMyActiveSingleTurn && mine.skip > 0;
-    const canDouble = isMyActiveSingleTurn && !isDoubled && mine.double > 0;
+    const canReverse = isMyTargetTurn && !wasReversed && mine.reverse > 0;
+    const canSkip = isMyTargetTurn && mine.skip > 0;
+    const canDouble = isMyTargetTurn && !isDoubled && mine.double > 0;
+    const canVoice = isMyAskerTurn && !voiceBoosted && mine.voice > 0;
 
     btnPuReverse.disabled = !canReverse;
     btnPuSkip.disabled = !canSkip;
     btnPuDouble.disabled = !canDouble;
+    btnPuVoice.disabled = !canVoice;
 
     btnPuReverse.classList.toggle('is-ready', canReverse);
     btnPuSkip.classList.toggle('is-ready', canSkip);
     btnPuDouble.classList.toggle('is-ready', canDouble);
+    btnPuVoice.classList.toggle('is-ready', canVoice);
   }
 
-  function pickFreshCards(kind, count = 3) {
+  function pickFreshCards(kind, count = 4) {
     const lvl = currentLevel();
-    const pool = TD_BANK[kind][lvl] || TD_BANK[kind][1];
-    let fresh = pool.filter((item) => !usedIds.has(item.id));
-    if (fresh.length < count) {
-      pool.forEach((item) => usedIds.delete(item.id));
-      fresh = [...pool];
+    const levelPool = TD_BANK[kind][lvl] || TD_BANK[kind][1];
+    let filtered = moodFilter === 'all' ? levelPool : levelPool.filter((c) => c.tag === moodFilter);
+
+    // If mood filter in this single level has fewer than needed, supplement from all levels with that mood
+    if (filtered.length < count && moodFilter !== 'all') {
+      const acrossAll = [1, 2, 3, 4].flatMap((l) => TD_BANK[kind][l]).filter((c) => c.tag === moodFilter);
+      filtered = [...filtered, ...acrossAll.filter((c) => !filtered.includes(c))];
     }
-    return shuffleArray(fresh).slice(0, count);
+
+    let unseen = filtered.filter((c) => !seenIds.has(c.id));
+    if (unseen.length < count) {
+      filtered.forEach((c) => seenIds.delete(c.id));
+      saveSeenCards(seenIds);
+      unseen = [...filtered];
+    }
+    return shuffleArray(unseen).slice(0, count);
+  }
+
+  function pickFreshDoubleCard() {
+    let unseen = TD_DOUBLE_CARDS.filter((c) => !seenIds.has(c.id));
+    if (!unseen.length) {
+      TD_DOUBLE_CARDS.forEach((c) => seenIds.delete(c.id));
+      saveSeenCards(seenIds);
+      unseen = [...TD_DOUBLE_CARDS];
+    }
+    return unseen[Math.floor(Math.random() * unseen.length)];
   }
 
   function addHistoryEntry(entry) {
     historyLog.unshift(entry);
     elLogCount.textContent = String(historyLog.length);
     elLogList.innerHTML = '';
-    historyLog.slice(0, 18).forEach((item) => {
+    historyLog.slice(0, 25).forEach((item) => {
       const row = document.createElement('div');
       row.className = 'td-log-row';
 
@@ -291,6 +388,7 @@ export function createTruthDareGame(ctx) {
     spinning = false;
     isMystery = false;
     isDoubled = false;
+    voiceBoosted = false;
     wasReversed = false;
     lieTriggered = false;
     activeCard = null;
@@ -301,12 +399,12 @@ export function createTruthDareGame(ctx) {
     showPhase('wheel');
     btnSpin.disabled = false;
     elWheelCaption.textContent = 'أدِر عجلة القدر لتكشف من عليه الدور (أو جولة مزدوجة للجميع ⚡)!';
-    elStatusLine.textContent = `سباق التاج إلى ${CROWN_GOAL} نقطة — ${TD_LEVELS[currentLevel()].badge}`;
+    const goalPhrase = crownGoal > 0 ? `سباق التاج إلى ${crownGoal} نقطة` : 'وضع السهرة المفتوحة ♾️';
+    elStatusLine.textContent = `${goalPhrase} — ${TD_LEVELS[currentLevel()].badge}`;
   }
 
   function initiateSpin() {
     if (spinning || phase !== 'wheel') return;
-    // Choose slice fairly (no double round on round 1; prevent 3-in-a-row on same player)
     const allowedIndices = [0, 1, 3, 4];
     if (round >= 2) allowedIndices.push(2, 5);
 
@@ -317,8 +415,8 @@ export function createTruthDareGame(ctx) {
     }
 
     const sliceIndex = candidates[Math.floor(Math.random() * candidates.length)];
-    const jitter = Math.floor((Math.random() - 0.5) * 26); // +/-13 deg inside 60 deg slice
-    const fullTurns = 4 + Math.floor(Math.random() * 2); // 4 or 5 full rotations
+    const jitter = Math.floor((Math.random() - 0.5) * 26);
+    const fullTurns = 4 + Math.floor(Math.random() * 2);
 
     ctx.send({ type: 'td_spin', sliceIndex, jitter, fullTurns });
     runWheelSpin(sliceIndex, jitter, fullTurns);
@@ -331,7 +429,6 @@ export function createTruthDareGame(ctx) {
     elWheelCaption.textContent = '🎡 عجلة القدر تدور... من سيكون الضحية؟!';
     sfx.pop();
 
-    // Calculate exact clockwise target angle so sliceIndex lands under top pointer (0 deg)
     const desiredMod = (360 - sliceIndex * 60 + jitter + 360) % 360;
     const currentMod = ((wheelAngle % 360) + 360) % 360;
     let delta = desiredMod - currentMod;
@@ -340,7 +437,6 @@ export function createTruthDareGame(ctx) {
 
     elWheelDisc.style.transform = `rotate(${wheelAngle}deg)`;
 
-    // Rhythmic decelerating click sound ticks
     const tickSchedule = [120, 260, 420, 600, 800, 1030, 1290, 1590, 1930, 2320, 2760, 3150];
     tickSchedule.forEach((ms) => {
       tickTimers.push(setTimeout(() => sfx.tick(), ms));
@@ -360,17 +456,16 @@ export function createTruthDareGame(ctx) {
     }, 3550));
   }
 
-  // ==================== SPECIAL: ⚡ DOUBLE ROUND (BOTH ANSWER!) ====================
+  // ==================== SPECIAL: ⚡ DOUBLE ROUND ====================
   function startDoubleRound() {
     targetRole = 'both';
     askerRole = null;
     chosenKind = 'truth';
     doubleAnswers = { host: null, guest: null };
 
-    // Deterministic sync: only host picks and broadcasts the shared card (or demo mode)
     if (ctx.getMyRole() === 'host' || ctx.isDemo()) {
-      const card = pickFreshCards('truth', 1)[0];
-      usedIds.add(card.id);
+      const card = pickFreshDoubleCard();
+      markCardSeen(card.id);
       ctx.send({ type: 'td_double_card', card });
       launchDoubleCard(card);
     } else {
@@ -380,7 +475,7 @@ export function createTruthDareGame(ctx) {
 
   function launchDoubleCard(card) {
     activeCard = card;
-    usedIds.add(card.id);
+    markCardSeen(card.id);
     sfx.levelUp();
     spawnFloatingEmoji('⚡', 5);
     showToast('⚡ جولة مزدوجة! كلاكما يجيب بالسر وتُكشف الإجابات معاً!');
@@ -431,7 +526,7 @@ export function createTruthDareGame(ctx) {
     }
   }
 
-  // ==================== PHASE B: CHOICE (TRUTH / DARE / MYSTERY) ====================
+  // ==================== PHASE B: CHOICE ====================
   function enterChoicePhase(pickedTarget) {
     targetRole = pickedTarget;
     askerRole = otherRole(pickedTarget);
@@ -447,7 +542,7 @@ export function createTruthDareGame(ctx) {
       ? 'دورك الآن! هل تختار الصراحة أم تجرؤ؟ 🔥'
       : `دور ${targetP.name} للاختيار!`;
     elChoiceSub.textContent = isMeTarget
-      ? 'تذكّر: الجرأة تمنحك نقاطاً أعلى، ومفاجأة القدر تضاعف النقاط ×2!'
+      ? 'الجرأة تمنحك نقاطاً أعلى، ومفاجأة القدر تضاعف النقاط ×2!'
       : `لنرَ هل سيختار ${targetP.name} الجرأة أم سيهرب للصراحة 👀`;
 
     const truthLocked = (truthRow[targetRole] || 0) >= 2;
@@ -464,7 +559,6 @@ export function createTruthDareGame(ctx) {
         ? `😈 ${targetP.name} اختار صراحة مرتين متتاليتين! الصراحة مقفولة عليه الآن!`
         : `ننتظر قرار ${targetP.avatar} ${targetP.name}...`;
 
-      // Demo Mode: Mishmish picks!
       if (ctx.isDemo()) {
         botTimers.push(setTimeout(() => {
           const r = Math.random();
@@ -477,7 +571,7 @@ export function createTruthDareGame(ctx) {
           } else {
             handleChoiceMade(Math.random() < 0.5 ? 'truth' : 'dare', true, false);
           }
-        }, 1450));
+        }, 1400));
       }
     }
   }
@@ -507,7 +601,7 @@ export function createTruthDareGame(ctx) {
     enterAskerPickPhase();
   }
 
-  // ==================== PHASE C: ASKER PICKS 1 OF 3 OR CUSTOM TRAP ====================
+  // ==================== PHASE C: ASKER PICKS 1 OF 4 OR CUSTOM TRAP ====================
   function enterAskerPickPhase() {
     showPhase('pick');
     customTrapForm.classList.add('hidden');
@@ -521,28 +615,27 @@ export function createTruthDareGame(ctx) {
     if (isMeAsker) {
       elAskerPanel.classList.remove('hidden');
       elTargetWaitPick.classList.add('hidden');
-      elAskerBadge.textContent = `😈 أنت السائل! (${TD_LEVELS[currentLevel()].badge})`;
-      elAskerTitle.textContent = `اختر أقوى ${kindWord} لـ ${targetP.name} — أو اكتب فخّك السري!`;
+      elAskerBadge.textContent = `😈 أنت السائل! (${TD_LEVELS[currentLevel()].badge} • ${TD_MOODS[moodFilter]})`;
+      elAskerTitle.textContent = `اختر أقوى ${kindWord} لـ ${targetP.name} من 4 خيارات — أو اكتب فخّك السري!`;
       renderOfferList();
     } else {
       elAskerPanel.classList.add('hidden');
       elTargetWaitPick.classList.remove('hidden');
       elTargetWaitTitle.textContent = `😈 ${askerP.avatar} ${askerP.name} يختار لك الآن ${kindWord}... استعد!`;
 
-      // Demo Mode: Mishmish picks a card for you!
       if (ctx.isDemo()) {
         botTimers.push(setTimeout(() => {
           const pick = pickFreshCards(chosenKind, 1)[0];
           launchChallengeCard(pick, false);
-        }, 1500));
+        }, 1450));
       }
     }
   }
 
   function renderOfferList() {
-    const offers = pickFreshCards(chosenKind, 3);
+    const offers = pickFreshCards(chosenKind, 4);
     elOfferList.innerHTML = '';
-    offers.forEach((item, idx) => {
+    offers.forEach((item) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'td-offer-btn';
@@ -552,7 +645,8 @@ export function createTruthDareGame(ctx) {
 
       const tag = document.createElement('span');
       tag.className = 'td-offer-tag';
-      tag.textContent = item.timer ? `⏱ ${item.timer}ث` : `خيار ${idx + 1}`;
+      const moodLabel = TD_MOODS[item.tag] || '';
+      tag.textContent = item.timer ? `${moodLabel.split(' ')[0]} ⏱${item.timer}ث` : moodLabel;
 
       btn.append(textSpan, tag);
       btn.addEventListener('click', () => {
@@ -564,7 +658,7 @@ export function createTruthDareGame(ctx) {
 
   function launchChallengeCard(card, broadcast = false) {
     activeCard = card;
-    if (card.id) usedIds.add(card.id);
+    markCardSeen(card.id);
     lieTriggered = false;
 
     if (broadcast) {
@@ -576,7 +670,7 @@ export function createTruthDareGame(ctx) {
     renderPlayPhase();
   }
 
-  // ==================== PHASE D: ACTIVE PLAY + TIMER + POWER-UPS ====================
+  // ==================== PHASE D: ACTIVE PLAY + TIMER + 4 POWER-UPS ====================
   function renderPlayPhase() {
     clearAllTimers();
     showPhase('play');
@@ -610,7 +704,6 @@ export function createTruthDareGame(ctx) {
       elChallengeWho.textContent = `🎯 المطلوب من: ${targetP.avatar} ${targetP.name}`;
     }
 
-    // Reverse & Lie Detector banners
     if (wasReversed) {
       const targetP = playerByRole(targetRole);
       elReverseBanner.textContent = `🔄 بطاقة اعكسها عليه! انقلبت الطاولة الآن على ${targetP.avatar} ${targetP.name}! 😈`;
@@ -619,12 +712,10 @@ export function createTruthDareGame(ctx) {
       elReverseBanner.classList.add('hidden');
     }
 
+    elVoiceBanner.classList.toggle('hidden', !voiceBoosted);
     elLieBanner.classList.toggle('hidden', !lieTriggered);
-    if (lieTriggered) {
-      elChallengeCard.classList.add('is-alarm');
-    }
+    if (lieTriggered) elChallengeCard.classList.add('is-alarm');
 
-    // Show/hide answer form vs waiting box
     if (isMyTurnToAnswer) {
       const alreadySubmittedDouble = isDouble && Boolean(doubleAnswers[ctx.getMyRole()]);
       if (alreadySubmittedDouble) {
@@ -636,9 +727,11 @@ export function createTruthDareGame(ctx) {
         answerForm.classList.remove('hidden');
         elAskerWaitAnswer.classList.add('hidden');
         answerInput.value = lieTriggered ? submittedAnswer : '';
-        answerInput.placeholder = chosenKind === 'dare'
-          ? 'اكتب تنفيذ التحدي هنا (أو اضغط «نفذته بالصوت/واتساب»)... 🔥'
-          : 'اكتب إجابتك الصريحة هنا بكل جرأة... 💎';
+        answerInput.placeholder = voiceBoosted
+          ? '🎙️ شريكك طلب الإجابة بصوتك! سجّل بزر «🎙️ رسالة صوتية» بالأعلى ثم اضغط «نفّذته بالصوت»...'
+          : (chosenKind === 'dare'
+            ? 'اكتب تنفيذ التحدي هنا (أو اضغط «نفذته بالصوت/واتساب»)... 🔥'
+            : 'اكتب إجابتك الصريحة هنا بكل جرأة... 💎');
         btnDoneVoice.classList.toggle('hidden', isDouble);
         btnForfeit.classList.toggle('hidden', isDouble);
         setTimeout(() => answerInput.focus(), 60);
@@ -647,11 +740,10 @@ export function createTruthDareGame(ctx) {
       answerForm.classList.add('hidden');
       elAskerWaitAnswer.classList.remove('hidden');
       const targetP = playerByRole(targetRole);
-      elAskerWaitText.textContent = `${targetP.avatar} ${targetP.name} يجهّز إجابته الآن...`;
+      elAskerWaitText.textContent = `${targetP.avatar} ${targetP.name} يجهّز إجابته الآن... (يمكنك تفعيل قوة «🎙️ أجب بصوتك»!)`;
       btnAddTime.classList.toggle('hidden', chosenKind !== 'dare');
     }
 
-    // Start Dare Countdown Timer if this is a timed Dare
     if (!isDouble && chosenKind === 'dare') {
       dareSeconds = activeCard.timer || 50;
       startDareCountdown();
@@ -661,9 +753,8 @@ export function createTruthDareGame(ctx) {
 
     updatePowerupsUI();
 
-    // Demo Mode: if Mishmish is the single target, Mishmish answers (or rarely plays UNO Reverse!)
     if (ctx.isDemo() && !isDouble && targetRole === 'guest') {
-      if (!wasReversed && powerups.guest.reverse > 0 && Math.random() < 0.22) {
+      if (!wasReversed && powerups.guest.reverse > 0 && Math.random() < 0.2) {
         botTimers.push(setTimeout(() => {
           triggerReversePowerup('guest', false);
         }, 1600));
@@ -702,24 +793,21 @@ export function createTruthDareGame(ctx) {
     }, 1000);
   }
 
-  // ==================== POWER-UPS ====================
+  // ==================== 4 STRATEGIC POWER-UPS ====================
   function triggerReversePowerup(byRole, broadcast = false) {
     if (phase !== 'play' || targetRole !== byRole || wasReversed || powerups[byRole].reverse <= 0) return;
     powerups[byRole].reverse -= 1;
     wasReversed = true;
     lieTriggered = false;
 
-    // Swap target & asker!
     const oldTarget = targetRole;
     targetRole = askerRole;
     askerRole = oldTarget;
 
-    if (broadcast) {
-      ctx.send({ type: 'td_powerup', power: 'reverse', byRole });
-    }
+    if (broadcast) ctx.send({ type: 'td_powerup', power: 'reverse', byRole });
 
     sfx.reverse();
-    launchConfetti(40);
+    launchConfetti(42);
     spawnFloatingEmoji('🔄', 6);
     showToast(`🔄 ${playerByRole(byRole).name} ضرب بطاقة «اعكسها عليه»!! 😈🔥`);
     renderPlayPhase();
@@ -729,9 +817,7 @@ export function createTruthDareGame(ctx) {
     if (phase !== 'play' || targetRole !== byRole || powerups[byRole].skip <= 0) return;
     powerups[byRole].skip -= 1;
 
-    if (broadcast) {
-      ctx.send({ type: 'td_powerup', power: 'skip', byRole });
-    }
+    if (broadcast) ctx.send({ type: 'td_powerup', power: 'skip', byRole });
 
     sfx.match();
     spawnFloatingEmoji('🛡️', 5);
@@ -745,9 +831,7 @@ export function createTruthDareGame(ctx) {
     powerups[byRole].double -= 1;
     isDoubled = true;
 
-    if (broadcast) {
-      ctx.send({ type: 'td_powerup', power: 'double', byRole });
-    }
+    if (broadcast) ctx.send({ type: 'td_powerup', power: 'double', byRole });
 
     sfx.levelUp();
     spawnFloatingEmoji('⚡', 5);
@@ -756,7 +840,22 @@ export function createTruthDareGame(ctx) {
     updatePowerupsUI();
   }
 
-  // ==================== PHASE E: PARTNER VERDICT & LIE DETECTOR ====================
+  function triggerVoicePowerup(byRole, broadcast = false) {
+    if (phase !== 'play' || askerRole !== byRole || voiceBoosted || powerups[byRole].voice <= 0) return;
+    powerups[byRole].voice -= 1;
+    voiceBoosted = true;
+
+    if (broadcast) ctx.send({ type: 'td_powerup', power: 'voice', byRole });
+
+    sfx.levelUp();
+    spawnFloatingEmoji('🎙️', 5);
+    showToast(`🎙️ ${playerByRole(byRole).name} فعّل تحدي الصوت! (+20 بونص شجاعة عند الإجابة بالمايك!)`);
+    elVoiceBanner.classList.remove('hidden');
+    elActivePtsPill.textContent = `+${calcRoundPoints()} ⭐ 🎙️صوتي`;
+    updatePowerupsUI();
+  }
+
+  // ==================== PHASE E: 4-WAY COURTROOM VERDICT ====================
   function submitMyAnswer(text) {
     const clean = text.trim();
     if (!clean || phase !== 'play') return;
@@ -765,9 +864,7 @@ export function createTruthDareGame(ctx) {
       sfx.pop();
       ctx.send({ type: 'td_double_answer', role: ctx.getMyRole(), text: clean });
       receiveDoubleAnswer(ctx.getMyRole(), clean);
-      if (!doubleAnswers.host || !doubleAnswers.guest) {
-        renderPlayPhase();
-      }
+      if (!doubleAnswers.host || !doubleAnswers.guest) renderPlayPhase();
       return;
     }
 
@@ -800,25 +897,24 @@ export function createTruthDareGame(ctx) {
       elJudgeWaiting.classList.remove('hidden');
       elJudgeWaitText.textContent = `${askerP.avatar} ${askerP.name} يقرأ إجابتك الآن ليصدر الحكم... 👀`;
 
-      // Demo Mode: Mishmish judges your answer!
       if (ctx.isDemo()) {
         botTimers.push(setTimeout(() => {
-          if (!lieTriggered && submittedAnswer.length < 8 && Math.random() < 0.45) {
+          if (!lieTriggered && submittedAnswer.length < 8 && Math.random() < 0.4) {
             applyVerdict('lie', null, false);
+          } else if (submittedAnswer.length > 26 && Math.random() < 0.45) {
+            applyVerdict('royal', null, false);
           } else {
             applyVerdict('pass', null, false);
           }
-        }, 1600));
+        }, 1500));
       }
     }
   }
 
   function triggerForfeit(broadcast = false) {
     if (phase !== 'play' || targetRole !== ctx.getMyRole()) return;
-    const penalty = TD_PENALTIES[Math.floor(Math.random() * TD_PENALTIES.length)];
-    if (broadcast) {
-      ctx.send({ type: 'td_verdict', verdict: 'forfeit', penalty });
-    }
+    const penalty = pickFreshPenalty();
+    if (broadcast) ctx.send({ type: 'td_verdict', verdict: 'forfeit', penalty });
     applyVerdict('forfeit', penalty, false);
   }
 
@@ -828,15 +924,12 @@ export function createTruthDareGame(ctx) {
     } else if (phase !== 'judge') {
       return;
     }
-    const penalty = providedPenalty || TD_PENALTIES[Math.floor(Math.random() * TD_PENALTIES.length)];
-    if (broadcast) {
-      ctx.send({ type: 'td_verdict', verdict, penalty });
-    }
+    const penalty = providedPenalty || pickFreshPenalty();
+    if (broadcast) ctx.send({ type: 'td_verdict', verdict, penalty });
 
     const targetP = playerByRole(targetRole);
     const askerP = playerByRole(askerRole);
 
-    // 1) 🚨 LIE DETECTOR -> bounces back to Play phase for deeper honesty!
     if (verdict === 'lie') {
       lieTriggered = true;
       sfx.alarm();
@@ -846,18 +939,19 @@ export function createTruthDareGame(ctx) {
       return;
     }
 
-    // 2) 🏆 PASSED / LEGENDARY!
-    if (verdict === 'pass') {
-      const gained = calcRoundPoints();
+    if (verdict === 'pass' || verdict === 'royal') {
+      const isRoyal = verdict === 'royal';
+      const gained = calcRoundPoints() + (isRoyal ? 15 : 0);
       pts[targetRole] += gained;
       streaks[targetRole] += 1;
 
-      if (targetRole === ctx.getMyRole()) ctx.addScores(2, 0);
-      else ctx.addScores(0, 2);
+      const starBoost = isRoyal ? 3 : 2;
+      if (targetRole === ctx.getMyRole()) ctx.addScores(starBoost, 0);
+      else ctx.addScores(0, starBoost);
 
       addHistoryEntry({
         round,
-        badge: chosenKind === 'dare' ? '🔥 جرأة ناجحة' : '💎 صراحة شجاعة',
+        badge: isRoyal ? '👑 إجابة ملكية أسطورية' : (chosenKind === 'dare' ? '🔥 جرأة ناجحة' : '💎 صراحة شجاعة'),
         who: `${targetP.avatar} ${targetP.name}`,
         question: activeCard.text,
         summary: `«${submittedAnswer}» (+${gained} نقطة)`,
@@ -865,21 +959,24 @@ export function createTruthDareGame(ctx) {
 
       renderHeaderAndRace();
 
-      const wonCrown = pts[targetRole] >= CROWN_GOAL;
+      const wonCrown = crownGoal > 0 && pts[targetRole] >= crownGoal;
       showResultPhase({
-        emoji: wonCrown ? '👑🏆' : '🎉⭐',
+        emoji: wonCrown ? '👑🏆' : (isRoyal ? '👑✨' : '🎉⭐'),
         title: wonCrown
           ? `👑 ${targetP.name} يتوّج بطل لعبة Meriem بـ ${pts[targetRole]} نقطة!!`
-          : `أداء أسطوري من ${targetP.avatar} ${targetP.name}! (+${gained} نقطة)`,
+          : (isRoyal
+            ? `👑 إجابة ملكية أسطورية من ${targetP.avatar} ${targetP.name}! (+${gained} نقطة!)`
+            : `أداء رائع من ${targetP.avatar} ${targetP.name}! (+${gained} نقطة)`),
         desc: streaks[targetRole] >= 2
           ? `🔥 سلسلة مشتعلة (${streaks[targetRole]} جولات متتالية)! بونص الشجاعة مفعّل!`
-          : 'حكم الشريك بالموافقة التامة — استعدا للجولة القادمة!',
+          : (isRoyal ? 'حصل على أعلى تقييم ملكي +15 بونص شجاعة! ✨' : 'حكم الشريك بالموافقة التامة — استعدا للجولة القادمة!'),
         isChampion: wonCrown,
+        isRoyal,
       });
       return;
     }
 
-    // 3) 🐔 FAILED / FORFEIT -> CUTE PENALTY!
+    // Failed or forfeited -> Cute Penalty!
     streaks[targetRole] = 0;
     pts[askerRole] += 15;
     if (askerRole === ctx.getMyRole()) ctx.addScores(1, 0);
@@ -905,7 +1002,7 @@ export function createTruthDareGame(ctx) {
   }
 
   // ==================== PHASE F: RESULT & NEXT ROUND ====================
-  function showResultPhase({ emoji, title, desc, penalty = null, doubleReveal = null, isChampion = false }) {
+  function showResultPhase({ emoji, title, desc, penalty = null, doubleReveal = null, isChampion = false, isRoyal = false }) {
     clearAllTimers();
     showPhase('result');
 
@@ -920,9 +1017,10 @@ export function createTruthDareGame(ctx) {
       spawnFloatingEmoji('🎀', 4);
     } else {
       elPenaltyBox.classList.add('hidden');
-      sfx.win();
-      launchConfetti(isChampion ? 95 : 55);
-      spawnFloatingEmoji(isChampion ? '👑' : '🎉', 5);
+      if (isRoyal || isChampion) sfx.levelUp();
+      else sfx.win();
+      launchConfetti(isChampion || isRoyal ? 95 : 55);
+      spawnFloatingEmoji(isChampion || isRoyal ? '👑' : '🎉', 5);
     }
 
     if (doubleReveal) {
@@ -962,13 +1060,11 @@ export function createTruthDareGame(ctx) {
     round += 1;
     const nextLvl = currentLevel();
 
-    if (broadcast) {
-      ctx.send({ type: 'td_next_round', round });
-    }
+    if (broadcast) ctx.send({ type: 'td_next_round', round });
 
     if (heatMode === 'auto' && nextLvl > prevLvl) {
       sfx.levelUp();
-      launchConfetti(50);
+      launchConfetti(55);
       showToast(`🔥 ارتفعت الحرارة! دخلتما ${TD_LEVELS[nextLvl].badge}!`);
     } else {
       sfx.pop();
@@ -988,9 +1084,7 @@ export function createTruthDareGame(ctx) {
     elLogCount.textContent = '0';
     elLogList.innerHTML = '';
 
-    if (broadcast) {
-      ctx.send({ type: 'td_reset', heatMode });
-    }
+    if (broadcast) ctx.send({ type: 'td_reset', heatMode, moodFilter, crownGoal });
     enterWheelPhase();
   }
 
@@ -1002,9 +1096,29 @@ export function createTruthDareGame(ctx) {
       renderHeaderAndRace();
       ctx.send({ type: 'td_heat', heatMode });
       showToast(heatMode === 'auto'
-        ? '👑 تم تفعيل التصاعد التلقائي للحرارة!'
+        ? '👑 تم تفعيل التصاعد التلقائي (من لطيف حتى الملكي)!'
         : `تم ضبط المستوى: ${TD_LEVELS[heatMode].badge}`);
     });
+  });
+
+  document.querySelectorAll('[data-td-mood]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sfx.pop();
+      moodFilter = btn.dataset.tdMood;
+      renderHeaderAndRace();
+      ctx.send({ type: 'td_mood', moodFilter });
+      showToast(`تم اختيار الباقة: ${TD_MOODS[moodFilter]}`);
+      if (phase === 'pick' && askerRole === ctx.getMyRole()) renderOfferList();
+    });
+  });
+
+  btnGoal.addEventListener('click', () => {
+    sfx.pop();
+    const nextIdx = (GOAL_OPTIONS.indexOf(crownGoal) + 1) % GOAL_OPTIONS.length;
+    crownGoal = GOAL_OPTIONS[nextIdx];
+    renderHeaderAndRace();
+    ctx.send({ type: 'td_goal', crownGoal });
+    showToast(crownGoal > 0 ? `👑 هدف سباق التاج الآن: ${crownGoal} نقطة` : '♾️ تم تفعيل وضع السهرة المفتوحة بدون نهاية!');
   });
 
   document.getElementById('btn-td-reset').addEventListener('click', () => {
@@ -1013,8 +1127,15 @@ export function createTruthDareGame(ctx) {
     showToast('🔄 بدأت مباراة صراحة وجرأة جديدة!');
   });
 
-  btnSpin.addEventListener('click', initiateSpin);
+  document.getElementById('btn-td-reset-seen').addEventListener('click', () => {
+    seenIds.clear();
+    saveSeenCards(seenIds);
+    sfx.pop();
+    updateSeenUI();
+    showToast('🔄 تم تصفير سجل البطاقات المحفوظة!');
+  });
 
+  btnSpin.addEventListener('click', initiateSpin);
   btnChooseTruth.addEventListener('click', () => handleChoiceMade('truth', false, true));
   btnChooseDare.addEventListener('click', () => handleChoiceMade('dare', false, true));
   btnChooseMystery.addEventListener('click', () => {
@@ -1030,9 +1151,7 @@ export function createTruthDareGame(ctx) {
   btnToggleCustom.addEventListener('click', () => {
     sfx.pop();
     customTrapForm.classList.toggle('hidden');
-    if (!customTrapForm.classList.contains('hidden')) {
-      customTrapInput.focus();
-    }
+    if (!customTrapForm.classList.contains('hidden')) customTrapInput.focus();
   });
 
   customTrapForm.addEventListener('submit', (e) => {
@@ -1044,6 +1163,7 @@ export function createTruthDareGame(ctx) {
     }
     const card = {
       id: `custom_${Date.now()}`,
+      tag: 'bold',
       text: txt,
       timer: chosenKind === 'dare' ? 60 : undefined,
       custom: true,
@@ -1055,6 +1175,7 @@ export function createTruthDareGame(ctx) {
   btnPuReverse.addEventListener('click', () => triggerReversePowerup(ctx.getMyRole(), true));
   btnPuSkip.addEventListener('click', () => triggerSkipPowerup(ctx.getMyRole(), true));
   btnPuDouble.addEventListener('click', () => triggerDoublePowerup(ctx.getMyRole(), true));
+  btnPuVoice.addEventListener('click', () => triggerVoicePowerup(ctx.getMyRole(), true));
 
   // Answer submit (IME-safe Enter submit)
   answerForm.addEventListener('submit', (e) => {
@@ -1076,7 +1197,7 @@ export function createTruthDareGame(ctx) {
   });
 
   btnDoneVoice.addEventListener('click', () => {
-    submitMyAnswer('🎙️ تم التنفيذ/الإجابة مباشرة بالصوت أو عبر واتساب! ✅');
+    submitMyAnswer('🎙️ تم التنفيذ/الإجابة مباشرة بصوتي عبر المايك أو رسالة صوتية! ✅');
   });
 
   btnForfeit.addEventListener('click', () => triggerForfeit(true));
@@ -1090,14 +1211,14 @@ export function createTruthDareGame(ctx) {
     showToast('⏱️ منحت شريكك +15 ثانية إضافية!');
   });
 
-  // Partner Judge Verdict clicks
+  // 4-Way Partner Judge Verdicts
+  document.getElementById('btn-td-verdict-royal').addEventListener('click', () => applyVerdict('royal', null, true));
   document.getElementById('btn-td-verdict-pass').addEventListener('click', () => applyVerdict('pass', null, true));
   document.getElementById('btn-td-verdict-lie').addEventListener('click', () => applyVerdict('lie', null, true));
   document.getElementById('btn-td-verdict-fail').addEventListener('click', () => applyVerdict('fail', null, true));
 
   btnNextRound.addEventListener('click', () => advanceToNextRound(true));
 
-  // ==================== Public Module API ====================
   return {
     open() {
       resetMatch(false);
@@ -1110,8 +1231,19 @@ export function createTruthDareGame(ctx) {
         heatMode = msg.heatMode;
         renderHeaderAndRace();
       }
+      if (msg.type === 'td_mood') {
+        moodFilter = msg.moodFilter || 'all';
+        renderHeaderAndRace();
+        if (phase === 'pick' && askerRole === ctx.getMyRole()) renderOfferList();
+      }
+      if (msg.type === 'td_goal') {
+        crownGoal = msg.crownGoal;
+        renderHeaderAndRace();
+      }
       if (msg.type === 'td_reset') {
         heatMode = msg.heatMode || 'auto';
+        moodFilter = msg.moodFilter || 'all';
+        crownGoal = msg.crownGoal ?? 150;
         resetMatch(false);
       }
       if (msg.type === 'td_spin') {
@@ -1133,6 +1265,7 @@ export function createTruthDareGame(ctx) {
         if (msg.power === 'reverse') triggerReversePowerup(msg.byRole, false);
         if (msg.power === 'skip') triggerSkipPowerup(msg.byRole, false);
         if (msg.power === 'double') triggerDoublePowerup(msg.byRole, false);
+        if (msg.power === 'voice') triggerVoicePowerup(msg.byRole, false);
       }
       if (msg.type === 'td_add_time') {
         dareSeconds += (msg.seconds || 15);
@@ -1152,7 +1285,7 @@ export function createTruthDareGame(ctx) {
         round = msg.round;
         if (heatMode === 'auto' && currentLevel() > prevLvl) {
           sfx.levelUp();
-          launchConfetti(50);
+          launchConfetti(55);
           showToast(`🔥 ارتفعت الحرارة! دخلتما ${TD_LEVELS[currentLevel()].badge}!`);
         }
         enterWheelPhase();

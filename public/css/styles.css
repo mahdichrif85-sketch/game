@@ -3278,3 +3278,70 @@ dialog::backdrop {
   gap: 10px;
   flex-wrap: wrap;
 }
+
+
+/* ==================== Truth or Dare Royale v2 Upgrades ==================== */
+.td-heat-royal.is-active {
+  background: linear-gradient(135deg, var(--butter-soft), var(--pink-soft));
+  border-color: var(--butter-deep);
+}
+
+.td-mood-bar {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.td-mood-chip {
+  border: 1.5px solid var(--border-soft);
+  background: var(--surface-soft);
+  border-radius: var(--radius-pill);
+  padding: 4px 12px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  transition: transform 0.14s ease, background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.td-mood-chip.is-active {
+  background: var(--lavender-soft);
+  border-color: var(--lavender-deep);
+  color: var(--ink);
+  transform: scale(1.03);
+}
+
+.td-voice-banner {
+  background: linear-gradient(135deg, var(--mint-soft), var(--lavender-soft));
+  border: 2px solid var(--mint-deep);
+  color: var(--ink);
+  border-radius: var(--radius-md);
+  padding: 8px 14px;
+  font-size: 0.88rem;
+  font-weight: 800;
+  animation: pulseGlow 1.5s ease-in-out infinite;
+}
+
+.btn-royal {
+  background: linear-gradient(135deg, #ffd166, #ff8fab, #b49ef8);
+  color: #3c2e4a;
+  border-color: #ffffff;
+  box-shadow: 0 5px 0 rgba(196, 128, 88, 0.3), 0 8px 20px rgba(255, 175, 135, 0.3);
+}
+
+.btn-royal:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.04);
+}
+
+.td-seen-footer {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+  font-weight: 700;
+}

@@ -285,12 +285,12 @@
               <div class="hub-grid">
                 <!-- FEATURED GAME: TRUTH OR DARE ROYALE -->
                 <button type="button" class="game-card card-flame card-featured" data-launch-game="td">
-                  <span class="featured-ribbon">🔥 الأسطورية</span>
+                  <span class="featured-ribbon">🔥 +450 بطاقة</span>
                   <div class="game-card-icon">🎡</div>
                   <div class="game-card-body">
-                    <span class="game-tag">صراحة × جرأة × قوى سحرية</span>
+                    <span class="game-tag">4 مستويات × 5 باقات × قوى سحرية</span>
                     <h3>صراحة وجرأة الأسطورية</h3>
-                    <p>عجلة حظ متزامنة، 3 مستويات حرارة، السائل يختار فخّه السري، بطاقة «اعكسها عليه 🔄»، كاشف كذب، وعقوبات لطيفة!</p>
+                    <p>موسوعة +450 بطاقة بدون تكرار، عجلة قدر، قوة «اعكسها عليه 🔄» و«أجب بصوتك 🎙️»، حكم ملكي وكاشف كذب!</p>
                   </div>
                   <span class="game-card-cta">ادخل الساحة الآن 🔥 ←</span>
                 </button>
@@ -425,26 +425,38 @@
                 <p id="td-status-line" class="game-sub">سباق التاج إلى 150 نقطة — هل تجرؤ؟</p>
               </div>
               <div class="game-pill-stats">
+                <span id="td-bank-pill" class="stat-pill pill-butter">📚 415 بطاقة</span>
                 <span id="td-round-pill" class="stat-pill">جولة 1</span>
                 <span id="td-heat-pill" class="stat-pill pill-pink">🌸 لطيف</span>
+                <button type="button" id="btn-td-goal" class="btn btn-soft btn-sm" title="تغيير هدف النقاط أو السهرة المفتوحة">👑 150</button>
                 <button type="button" id="btn-td-reset" class="btn btn-soft btn-sm" title="إعادة المباراة">🔄 جديدة</button>
               </div>
             </div>
 
-            <!-- Heat Level Bar -->
+            <!-- Heat Level Bar (4 Levels + Auto-Heat!) -->
             <div class="td-heat-bar" role="group" aria-label="مستوى حرارة اللعبة">
               <button type="button" class="td-heat-btn is-active" data-td-heat="auto">👑 تصاعد تلقائي</button>
               <button type="button" class="td-heat-btn" data-td-heat="1">🌸 لطيف</button>
               <button type="button" class="td-heat-btn" data-td-heat="2">✨ عميق</button>
               <button type="button" class="td-heat-btn" data-td-heat="3">🔥 جريء</button>
+              <button type="button" class="td-heat-btn td-heat-royal" data-td-heat="4">👑 ملكي</button>
             </div>
 
-            <!-- Crown Race Progress Bars (First to 150 wins the Royal Crown!) -->
+            <!-- Mood Pack Filter Bar -->
+            <div class="td-mood-bar" role="group" aria-label="اختيار باقة المزاج">
+              <button type="button" class="td-mood-chip is-active" data-td-mood="all">✨ الكل</button>
+              <button type="button" class="td-mood-chip" data-td-mood="love">💖 مشاعر وقرب</button>
+              <button type="button" class="td-mood-chip" data-td-mood="funny">😂 ضحك ومواقف</button>
+              <button type="button" class="td-mood-chip" data-td-mood="deep">💭 عميق وأسرار</button>
+              <button type="button" class="td-mood-chip" data-td-mood="bold">🔥 تحدي ومغامرة</button>
+            </div>
+
+            <!-- Crown Race Progress Bars -->
             <div class="td-crown-race">
               <div class="td-racer">
                 <div class="td-racer-top">
                   <span id="td-p1-name">لاعب 1</span>
-                  <span class="td-racer-pts"><strong id="td-p1-pts">0</strong>/150 <span id="td-p1-streak" class="td-streak-tag"></span></span>
+                  <span class="td-racer-pts"><strong id="td-p1-pts">0</strong><span id="td-p1-goal">/150</span> <span id="td-p1-streak" class="td-streak-tag"></span></span>
                 </div>
                 <div class="td-progress-track">
                   <div id="td-p1-bar" class="td-progress-fill fill-p1" style="width: 0%"></div>
@@ -454,7 +466,7 @@
               <div class="td-racer">
                 <div class="td-racer-top">
                   <span id="td-p2-name">لاعب 2</span>
-                  <span class="td-racer-pts"><strong id="td-p2-pts">0</strong>/150 <span id="td-p2-streak" class="td-streak-tag"></span></span>
+                  <span class="td-racer-pts"><strong id="td-p2-pts">0</strong><span id="td-p2-goal">/150</span> <span id="td-p2-streak" class="td-streak-tag"></span></span>
                 </div>
                 <div class="td-progress-track">
                   <div id="td-p2-bar" class="td-progress-fill fill-p2" style="width: 0%"></div>
@@ -462,7 +474,7 @@
               </div>
             </div>
 
-            <!-- Strategic Power-Ups Deck (My Power-Ups) -->
+            <!-- Strategic Power-Ups Deck (4 Power-Ups per player!) -->
             <div class="td-powerups-strip" aria-label="بطاقات القوى السحرية">
               <span class="td-pu-label">قواك السحرية:</span>
               <button type="button" id="btn-td-pu-reverse" class="td-pu-btn" title="اعكس السؤال أو الجرأة على شريكك!">
@@ -473,6 +485,9 @@
               </button>
               <button type="button" id="btn-td-pu-double" class="td-pu-btn" title="ضاعف نقاط هذه الجولة ×2!">
                 ⚡ مضاعفة ×2 <span class="td-pu-count" id="td-pu-double-cnt">1</span>
+              </button>
+              <button type="button" id="btn-td-pu-voice" class="td-pu-btn" title="اطلب من شريكك الإجابة بصوته (+20 بونص شجاعة)!">
+                🎙️ أجب بصوتك <span class="td-pu-count" id="td-pu-voice-cnt">1</span>
               </button>
             </div>
 
@@ -569,6 +584,7 @@
                 </div>
 
                 <div id="td-reverse-banner" class="td-alert-banner hidden"></div>
+                <div id="td-voice-banner" class="td-voice-banner hidden">🎙️ تحدي الصوت! شريكك يطلب منك الإجابة بالمايك أو رسالة صوتية (+20 ⭐ بونص شجاعة)!</div>
                 <div id="td-lie-banner" class="td-lie-banner hidden">🚨 جهاز كشف الكذب رنّ! شريكك يطلب صراحة أعمق أو تفاصيل أكثر!</div>
 
                 <p id="td-challenge-text" class="td-challenge-text">...</p>
@@ -604,8 +620,11 @@
               </div>
 
               <div id="td-judge-buttons" class="td-judge-grid hidden">
-                <button type="button" id="btn-td-verdict-pass" class="btn btn-mint btn-lg">
-                  <span>🏆 أسطوري! مقنع (+النقاط)</span>
+                <button type="button" id="btn-td-verdict-royal" class="btn btn-royal btn-lg">
+                  <span>👑 أسطوري ملكي! (+15 بونص شجاعة ✨)</span>
+                </button>
+                <button type="button" id="btn-td-verdict-pass" class="btn btn-mint">
+                  <span>🏆 مقنع ورائع! (+النقاط)</span>
                 </button>
                 <button type="button" id="btn-td-verdict-lie" class="btn btn-secondary">
                   <span>🚨 كاشف الكذب! (أعد بتفصيل!)</span>
@@ -638,6 +657,10 @@
             <!-- Collapsible Memory Log of Best Moments -->
             <details class="td-log-details" id="td-log-details">
               <summary>📜 سجل أقوى الصراحات والتحديات (<span id="td-log-count">0</span>)</summary>
+              <div class="td-seen-footer">
+                <span id="td-seen-counter">تم لعب 0 من 415 بطاقة (بدون تكرار!)</span>
+                <button type="button" id="btn-td-reset-seen" class="btn btn-ghost btn-sm">🔄 تصفير السجل المحفوظ</button>
+              </div>
               <div id="td-log-list" class="td-log-list"></div>
             </details>
           </div>
