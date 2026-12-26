@@ -129,6 +129,47 @@ export const sfx = {
       playTone(f, 0.14, 'sine', 0.1, idx * 0.045);
     });
   },
+  bladeSwipe() {
+    const ctx = getCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(1180, now + 0.07);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.05, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.095);
+  },
+  fruitSplat(comboLevel = 1) {
+    const step = Math.min(8, Math.max(1, comboLevel));
+    const base = 420 * Math.pow(1.09, step - 1);
+    playTone(base, 0.085, 'triangle', 0.12);
+    playTone(base * 1.5, 0.075, 'sine', 0.09, 0.02);
+  },
+  comboFanfare(count = 3) {
+    const notes = count >= 5
+      ? [587.33, 783.99, 987.77, 1174.66, 1567.98]
+      : [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((f, idx) => {
+      playTone(f, 0.15, 'triangle', 0.11, idx * 0.04);
+    });
+  },
+  bombPoof() {
+    playTone(170, 0.22, 'sawtooth', 0.13);
+    playTone(115, 0.28, 'triangle', 0.12, 0.05);
+    playTone(80, 0.3, 'sine', 0.1, 0.11);
+  },
+  frenzyStart() {
+    [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((f, idx) => {
+      playTone(f, 0.2, 'sine', 0.11, idx * 0.05);
+    });
+  },
 };
 
 // ==================== Floating Emoji Reactions ====================

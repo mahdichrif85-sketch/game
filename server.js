@@ -50,7 +50,7 @@ const server = http.createServer((req, res) => {
     const ext = path.extname(target).toLowerCase();
     res.writeHead(200, {
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
+      'Cache-Control': (ext === '.html' || ext === '.js' || ext === '.css') ? 'no-cache' : 'public, max-age=3600',
     });
     fs.createReadStream(target).pipe(res);
   });
