@@ -105,6 +105,30 @@ export const sfx = {
     playTone(392, 0.14, 'sine', 0.08);
     playTone(349, 0.16, 'sine', 0.07, 0.08);
   },
+  puckHit(intensity = 0.7) {
+    const clamped = Math.max(0.25, Math.min(1.4, intensity));
+    const baseFreq = 260 + clamped * 240;
+    playTone(baseFreq, 0.055, 'triangle', Math.min(0.16, 0.08 + clamped * 0.05));
+    playTone(baseFreq * 1.9, 0.032, 'sine', Math.min(0.1, 0.04 + clamped * 0.03), 0.008);
+  },
+  wallBounce() {
+    playTone(460, 0.04, 'sine', 0.065);
+    playTone(690, 0.03, 'triangle', 0.04, 0.01);
+  },
+  postDing() {
+    playTone(1180, 0.14, 'sine', 0.11);
+    playTone(1760, 0.11, 'triangle', 0.07, 0.02);
+  },
+  goal() {
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, idx) => {
+      playTone(f, 0.2, 'triangle', 0.13, idx * 0.055);
+    });
+  },
+  powerup() {
+    [659.25, 880, 1174.66, 1567.98].forEach((f, idx) => {
+      playTone(f, 0.14, 'sine', 0.1, idx * 0.045);
+    });
+  },
 };
 
 // ==================== Floating Emoji Reactions ====================

@@ -1,6 +1,6 @@
 // ============================================================================
 // لعبة Meriem 👑💖 — Main Application Controller
-// Features Dynamic Lazy Loading (import()) for all 6 games + Hybrid Voice Mic
+// Features Dynamic Lazy Loading (import()) for all 7 games + Hybrid Voice Mic
 // ============================================================================
 
 import { AVATARS, PROFILE_COLORS } from './data.js';
@@ -15,7 +15,7 @@ const THEME_NAMES = {
   twilight: '🌙 سحابة ليلية',
 };
 
-const ALL_VIEWS = ['hub', 'sync', 'td', 'draw', 'brain', 'memory', 'trivia'];
+const ALL_VIEWS = ['hub', 'sync', 'td', 'draw', 'brain', 'memory', 'trivia', 'hockey'];
 
 const state = {
   me: {
@@ -123,6 +123,7 @@ const GAME_LOADERS = {
   brain: () => import('./games/brainGame.js').then((m) => m.createBrainGame(gameCtx)),
   memory: () => import('./games/memoryGame.js').then((m) => m.createMemoryGame(gameCtx)),
   trivia: () => import('./games/triviaGame.js').then((m) => m.createTriviaGame(gameCtx)),
+  hockey: () => import('./games/hockeyGame.js').then((m) => m.createHockeyGame(gameCtx)),
 };
 
 const loadedGames = {};
@@ -496,7 +497,7 @@ transport.on('peerConnected', ({ mode }) => {
     };
     renderHUD();
     appendChatMessage('system', '', '🐱 انضم «مشمش» ليلعب معك في لعبة Meriem بوضع التجربة!');
-    appendChatMessage('partner', '🐱 مشمش', 'أهلاً بك في «لعبة Meriem»! صار عندنا 6 ألعاب + مايك ورسائل صوتية 🎙️👑 اختر لعبة وخلّينا نبدأ!');
+    appendChatMessage('partner', '🐱 مشمش', 'أهلاً بك في «لعبة Meriem»! صار عندنا 7 ألعاب ممتعة (منها هوكي النجوم السريع 🏒⚡) + مايك ورسائل صوتية 🎙️👑 اختر لعبة وخلّينا نبدأ!');
     sfx.match();
     return;
   }
@@ -590,6 +591,7 @@ transport.on('message', (msg) => {
       brain: '🧩 تحدي الذكاء',
       memory: '🧠 تحدي الذاكرة الباستيل',
       trivia: '🧠🏆 تحدي المعلومات الكبرى',
+      hockey: '🏒 هوكي النجوم السريع',
     };
     showToast(`${state.partner.avatar} ${state.partner.name} فتح: ${names[msg.view] || ''}`);
     return;
@@ -601,6 +603,7 @@ transport.on('message', (msg) => {
   else if (msg.type.startsWith('brain_')) forwardToGame('brain', msg);
   else if (msg.type.startsWith('mem_')) forwardToGame('memory', msg);
   else if (msg.type.startsWith('trv_')) forwardToGame('trivia', msg);
+  else if (msg.type.startsWith('hk_')) forwardToGame('hockey', msg);
 });
 
 // ==================== Bind All UI Events ====================
