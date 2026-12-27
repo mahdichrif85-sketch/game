@@ -371,6 +371,8 @@ export function createCinemaRoom(ctx) {
   const elPlatformPill = document.getElementById('cin-platform-pill');
   const elSyncPill = document.getElementById('cin-sync-pill');
   const elTimeReadout = document.getElementById('cin-time-readout');
+  const elNowTitle = document.getElementById('cin-now-title');
+  const elScreenTitle = document.getElementById('cin-screen-title');
   const elSrLive = document.getElementById('cin-sr-live');
 
   const btnTogglePlay = document.getElementById('btn-cin-toggle-play');
@@ -378,8 +380,32 @@ export function createCinemaRoom(ctx) {
   const btnFwd10 = document.getElementById('btn-cin-fwd10');
   const btnSpeed = document.getElementById('btn-cin-speed');
   const btnSyncNow = document.getElementById('btn-cin-sync-now');
-  const btnLights = document.getElementById('btn-cin-lights');
+  const btnRotate = document.getElementById('btn-cin-rotate');
   const btnFullscreen = document.getElementById('btn-cin-fullscreen');
+
+  // Floating Cinema HUD, Mic, Discreet Reactions, Rotate & Fullscreen Chat refs
+  const fsHud = document.getElementById('cin-fs-hud');
+  const btnFabMic = document.getElementById('btn-cin-fab-mic');
+  const fabMicIcon = document.getElementById('cin-fab-mic-icon');
+  const micPopover = document.getElementById('cin-mic-popover');
+  const btnMicCall = document.getElementById('btn-cin-mic-call');
+  const btnMicMute = document.getElementById('btn-cin-mic-mute');
+  const btnMicWalkie = document.getElementById('btn-cin-mic-walkie');
+  const btnMicAccept = document.getElementById('btn-cin-mic-accept');
+
+  const btnHudReact = document.getElementById('btn-cin-hud-react');
+  const reactTray = document.getElementById('cin-react-tray');
+  const btnHudChat = document.getElementById('btn-cin-hud-chat');
+  const fsUnreadBadge = document.getElementById('cin-fs-unread');
+  const btnHudRotate = document.getElementById('btn-cin-hud-rotate');
+  const btnHudFs = document.getElementById('btn-cin-hud-fs');
+
+  const fsChatFeed = document.getElementById('cin-fs-chat-feed');
+  const fsChatDrawer = document.getElementById('cin-fs-chat-drawer');
+  const btnFsChatClose = document.getElementById('btn-cin-fs-chat-close');
+  const fsChatMsgs = document.getElementById('cin-fs-chat-msgs');
+  const fsChatForm = document.getElementById('cin-fs-chat-form');
+  const fsChatInput = document.getElementById('cin-fs-chat-input');
 
   const elQueueCount = document.getElementById('cin-queue-count');
   const elQueueList = document.getElementById('cin-queue-list');
@@ -392,7 +418,10 @@ export function createCinemaRoom(ctx) {
   let currentItem = null;
   let queue = [];
   let speedIdx = 0;
-  let lightsOff = false;
+  let isRotated = false;
+  let fsUnreadCount = 0;
+  let hudFadeTimer = null;
+  let badgeFadeTimer = null;
 
   // Players & Resources
   let ytPlayer = null;
@@ -441,10 +470,18 @@ export function createCinemaRoom(ctx) {
   function showStageBadge(text) {
     if (!text) {
       stageBadge.classList.add('hidden');
+      stageBadge.classList.remove('is-visible');
+      if (elNowTitle) elNowTitle.textContent = 'اختر فيديو من يوتيوب بالأسفل لبدء المشاهدة معاً 🍿';
       return;
     }
     stageBadge.textContent = text;
     stageBadge.classList.remove('hidden');
+    stageBadge.classList.add('is-visible');
+    if (elNowTitle) elNowTitle.textContent = currentItem?.title || text;
+    clearTimeout(badgeFadeTimer);
+    badgeFadeTimer = setTimeout(() => {
+      stageBadge.classList.remove('is-visible');
+    }, 4000);
   }
 
   function showOnlySlot(slotName) {
@@ -879,7 +916,7 @@ export function createCinemaRoom(ctx) {
     const wasActive = screenRole !== null;
     screenRole = null;
     btnScreenShare.classList.remove('is-live');
-    btnScreenShare.textContent = '🖥️ بث تبويب (نتفلكس/شاهد)';
+    if (elScreenTitle) elScreenTitle.textContent = 'بث تبويب (نتفلكس / شاهد)';
     if (wasActive && activeEngine === 'screen') {
       htmlVideo.srcObject = null;
       activeEngine = 'none';
@@ -927,7 +964,7 @@ export function createCinemaRoom(ctx) {
       htmlVideo.play().catch(() => {});
 
       btnScreenShare.classList.add('is-live');
-      btnScreenShare.textContent = '⏹️ إيقاف البث';
+      if (elScreenTitle) elScreenTitle.textContent = '⏹️ إيقاف البث الآن';
       setStatusPills('🖥️ بث مباشر', '🔴 تبث الآن لشريكك');
       showStageBadge('🖥️ بث تبويب مباشر (مع الصوت)');
       sfx.match();
@@ -1319,6 +1356,7 @@ export function createCinemaRoom(ctx) {
 
   async function performYouTubeBrowse(query, { label = '', activeCat = '', broadcast = true, isRelated = false, videoId = '' } = {}) {
     hideSuggestions();
+    switchCinemaTab('browse');
     ytBrowser.loading = true;
     ytBrowser.query = query;
     ytBrowser.label = label || query;
@@ -1557,24 +1595,148 @@ export function createCinemaRoom(ctx) {
     showToast(`🔄 تمت مزامنة التوقيت عند ${formatClock(t)}!`);
   });
 
-  btnLights.addEventListener('click', () => {
-    sfx.pop();
-    lightsOff = !lightsOff;
-    document.body.classList.toggle('cinema-lights-off', lightsOff);
-    btnLights.textContent = lightsOff ? '☀️ تشغيل الإضاءة' : '🌙 إضاءة السينما';
-    announce(lightsOff ? 'تم تفعيل وضع إضاءة السينما المظلم' : 'تم إيقاف وضع إضاءة السينما');
+  // ==================== Modern Cinema Tabs, Floating HUD, Mic, Rotate & Fullscreen Chat ====================
+  function switchCinemaTab(tabName) {
+    document.querySelectorAll('[data-cin-tab]').forEach((t) => {
+      const active = t.dataset.cinTab === tabName;
+      t.classList.toggle('is-active', active);
+      t.setAttribute('aria-selected', String(active));
+    });
+    ['browse', 'queue', 'sources'].forEach((name) => {
+      const panel = document.getElementById(`cin-panel-${name}`);
+      if (panel) panel.classList.toggle('hidden', name !== tabName);
+    });
+  }
+
+  document.querySelectorAll('[data-cin-tab]').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      sfx.pop();
+      switchCinemaTab(tab.dataset.cinTab);
+    });
   });
 
-  btnFullscreen.addEventListener('click', () => {
+  function closeHudFlyouts() {
+    micPopover.classList.add('hidden');
+    reactTray.classList.add('hidden');
+    btnFabMic.setAttribute('aria-expanded', 'false');
+    btnHudReact.setAttribute('aria-expanded', 'false');
+  }
+
+  function wakeHud(ms = 4200) {
+    fsHud.classList.add('is-awake');
+    clearTimeout(hudFadeTimer);
+    hudFadeTimer = setTimeout(() => {
+      const hasOpen = !micPopover.classList.contains('hidden')
+        || !reactTray.classList.contains('hidden')
+        || !fsChatDrawer.classList.contains('hidden');
+      if (!hasOpen) {
+        fsHud.classList.remove('is-awake');
+      }
+    }, ms);
+  }
+
+  stageBox.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('#cin-fs-hud') && !e.target.closest('#cin-fs-chat-drawer')) {
+      closeHudFlyouts();
+    }
+    wakeHud(3800);
+  });
+
+  // Sync Floating Mic Button state with existing room voice controls!
+  const rootVoiceCall = document.getElementById('btn-voice-call');
+  const rootVoiceMute = document.getElementById('btn-voice-mute');
+  const rootVoiceWalkie = document.getElementById('btn-voice-walkie');
+  const rootVoiceRecBar = document.getElementById('voice-rec-bar');
+  const rootVoiceRecSend = document.getElementById('btn-voice-rec-send');
+  const rootVoiceIncoming = document.getElementById('voice-incoming-banner');
+  const rootVoiceAccept = document.getElementById('btn-voice-accept');
+
+  function syncFloatingMicUI() {
+    if (!rootVoiceCall) return;
+    const isRec = rootVoiceRecBar && !rootVoiceRecBar.classList.contains('hidden');
+    const isRinging = rootVoiceIncoming && !rootVoiceIncoming.classList.contains('hidden');
+    const inCall = rootVoiceMute && !rootVoiceMute.classList.contains('hidden');
+    const isMuted = inCall && rootVoiceMute.textContent.includes('مكتوم');
+
+    btnFabMic.classList.remove('is-live', 'is-muted', 'is-ringing', 'is-rec');
+
+    if (isRinging) {
+      btnFabMic.classList.add('is-ringing');
+      fabMicIcon.textContent = '📞';
+      btnMicAccept.classList.remove('hidden');
+      wakeHud(8000);
+    } else {
+      btnMicAccept.classList.add('hidden');
+      if (isRec) {
+        btnFabMic.classList.add('is-rec');
+        fabMicIcon.textContent = '🔴';
+      } else if (inCall && isMuted) {
+        btnFabMic.classList.add('is-muted');
+        fabMicIcon.textContent = '🔇';
+      } else if (inCall) {
+        btnFabMic.classList.add('is-live');
+        fabMicIcon.textContent = '🎤';
+      } else {
+        fabMicIcon.textContent = '🎤';
+      }
+    }
+
+    btnMicCall.textContent = inCall ? '📵 إنهاء المكالمة' : '🎧 مكالمة حية';
+    btnMicMute.classList.toggle('hidden', !inCall);
+    btnMicMute.textContent = isMuted ? '🎤 فتح المايك' : '🔇 كتم المايك';
+    btnMicWalkie.textContent = isRec ? '✅ إرسال الصوت' : '🎙️ رسالة صوتية';
+  }
+
+  const voiceObserver = new MutationObserver(syncFloatingMicUI);
+  [rootVoiceCall, rootVoiceMute, rootVoiceRecBar, rootVoiceIncoming].forEach((el) => {
+    if (el) voiceObserver.observe(el, { attributes: true, childList: true, characterData: true, subtree: true });
+  });
+
+  btnFabMic.addEventListener('click', (e) => {
+    e.stopPropagation();
     sfx.pop();
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-    } else if (stageBox.requestFullscreen) {
-      stageBox.requestFullscreen().catch(() => {
-        showToast('اضغط زر ملء الشاشة داخل الفيديو للتكبير ⛶');
-      });
-    } else if (htmlVideo.webkitEnterFullscreen && (activeEngine === 'html5' || activeEngine === 'local')) {
-      htmlVideo.webkitEnterFullscreen();
+    const opening = micPopover.classList.contains('hidden');
+    closeHudFlyouts();
+    if (opening) {
+      syncFloatingMicUI();
+      micPopover.classList.remove('hidden');
+      btnFabMic.setAttribute('aria-expanded', 'true');
+      wakeHud(6000);
+    }
+  });
+
+  btnMicCall.addEventListener('click', () => {
+    if (rootVoiceCall) rootVoiceCall.click();
+    closeHudFlyouts();
+  });
+
+  btnMicMute.addEventListener('click', () => {
+    if (rootVoiceMute) rootVoiceMute.click();
+    closeHudFlyouts();
+  });
+
+  btnMicWalkie.addEventListener('click', () => {
+    const isRec = rootVoiceRecBar && !rootVoiceRecBar.classList.contains('hidden');
+    if (isRec && rootVoiceRecSend) rootVoiceRecSend.click();
+    else if (rootVoiceWalkie) rootVoiceWalkie.click();
+    closeHudFlyouts();
+  });
+
+  btnMicAccept.addEventListener('click', () => {
+    if (rootVoiceAccept) rootVoiceAccept.click();
+    closeHudFlyouts();
+  });
+
+  // Discreet Hidden Reactions Tray (Works seamlessly inside Fullscreen!)
+  btnHudReact.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sfx.pop();
+    const opening = reactTray.classList.contains('hidden');
+    closeHudFlyouts();
+    if (opening) {
+      reactTray.classList.remove('hidden');
+      btnHudReact.setAttribute('aria-expanded', 'true');
+      wakeHud(6000);
     }
   });
 
@@ -1586,7 +1748,213 @@ export function createCinemaRoom(ctx) {
       if (ctx.isDemo() && Math.random() < 0.6) {
         setTimeout(() => spawnCinemaReaction(emoji, true), 650);
       }
+      setTimeout(() => {
+        reactTray.classList.add('hidden');
+        btnHudReact.setAttribute('aria-expanded', 'false');
+        wakeHud(2200);
+      }, 260);
     });
+  });
+
+  // Fullscreen & Theater Live Chat Drawer + Translucent Incoming Chat Toasts!
+  function appendFsChatBubble(entry) {
+    const row = document.createElement('div');
+    row.className = `cin-fs-msg is-${entry.kind}`;
+    if (entry.kind !== 'system') {
+      const a = document.createElement('div');
+      a.className = 'cin-fs-msg-author';
+      a.textContent = entry.author;
+      row.appendChild(a);
+    }
+    const b = document.createElement('div');
+    b.textContent = entry.text;
+    row.appendChild(b);
+    fsChatMsgs.appendChild(row);
+    while (fsChatMsgs.children.length > 40) fsChatMsgs.firstChild.remove();
+    fsChatMsgs.scrollTop = fsChatMsgs.scrollHeight;
+  }
+
+  function popFsChatToast(entry) {
+    if (!isOpen || entry.kind === 'system') return;
+    if (!fsChatDrawer.classList.contains('hidden')) return;
+    const toast = document.createElement('div');
+    toast.className = 'cin-fs-toast';
+    const strong = document.createElement('strong');
+    strong.textContent = `${entry.author}:`;
+    const span = document.createElement('span');
+    span.textContent = entry.text;
+    toast.append(strong, span);
+    fsChatFeed.appendChild(toast);
+    while (fsChatFeed.children.length > 3) fsChatFeed.firstChild.remove();
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateY(-8px)';
+      setTimeout(() => toast.remove(), 360);
+    }, 5200);
+  }
+
+  function updateFsUnreadBadge() {
+    fsUnreadBadge.textContent = String(fsUnreadCount);
+    fsUnreadBadge.classList.toggle('hidden', fsUnreadCount === 0);
+  }
+
+  function toggleFsChat(forceState = null) {
+    const show = forceState !== null ? forceState : fsChatDrawer.classList.contains('hidden');
+    fsChatDrawer.classList.toggle('hidden', !show);
+    btnHudChat.classList.toggle('is-active', show);
+    btnHudChat.setAttribute('aria-expanded', String(show));
+    if (show) {
+      fsUnreadCount = 0;
+      updateFsUnreadBadge();
+      fsChatMsgs.scrollTop = fsChatMsgs.scrollHeight;
+      wakeHud(6000);
+    } else {
+      wakeHud(2600);
+    }
+  }
+
+  btnHudChat.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sfx.pop();
+    closeHudFlyouts();
+    toggleFsChat();
+  });
+
+  btnFsChatClose.addEventListener('click', () => {
+    sfx.soft();
+    toggleFsChat(false);
+  });
+
+  fsChatForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = fsChatInput.value.trim();
+    if (!text) return;
+    if (typeof ctx.sendChat === 'function') ctx.sendChat(text);
+    fsChatInput.value = '';
+  });
+
+  document.querySelectorAll('[data-cin-quick]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      if (typeof ctx.sendChat === 'function') ctx.sendChat(chip.dataset.cinQuick);
+    });
+  });
+
+  if (typeof ctx.onChat === 'function') {
+    ctx.onChat((entry) => {
+      appendFsChatBubble(entry);
+      if (isOpen && entry.kind === 'partner' && fsChatDrawer.classList.contains('hidden')) {
+        fsUnreadCount += 1;
+        updateFsUnreadBadge();
+        popFsChatToast(entry);
+      }
+    });
+  }
+
+  // Screen Rotation (Native Landscape Orientation Lock + Universal CSS 90° Fallback for iOS/Desktop/WebView!)
+  function withTimeout(promise, ms = 450) {
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms)),
+    ]);
+  }
+
+  function updateRotateUI() {
+    btnRotate.textContent = isRotated ? '↩️ إلغاء التدوير' : '📱 تدوير الشاشة';
+    btnHudRotate.classList.toggle('is-active', isRotated);
+    btnHudRotate.title = isRotated ? 'إلغاء التدوير الأفقي' : 'تدوير الشاشة أفقياً';
+  }
+
+  async function toggleScreenRotate() {
+    sfx.pop();
+    closeHudFlyouts();
+
+    if (isRotated) {
+      isRotated = false;
+      document.body.classList.remove('cin-rotated-landscape');
+      if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+        try { screen.orientation.unlock(); } catch {}
+      }
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+      updateRotateUI();
+      announce('تم إلغاء تدوير الشاشة');
+      return;
+    }
+
+    // Only try native Fullscreen + Screen Orientation Lock on portrait touch screens (with fast 450ms timeout!)
+    let nativeLocked = false;
+    const isPortraitTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches && window.innerHeight > window.innerWidth;
+    if (isPortraitTouch && screen.orientation && typeof screen.orientation.lock === 'function') {
+      try {
+        if (!document.fullscreenElement && stageBox.requestFullscreen) {
+          await withTimeout(stageBox.requestFullscreen(), 450);
+        }
+        await withTimeout(screen.orientation.lock('landscape'), 450);
+        nativeLocked = true;
+      } catch {}
+    }
+
+    isRotated = true;
+    if (!nativeLocked) {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+      document.body.classList.add('cin-rotated-landscape');
+    }
+    updateRotateUI();
+    wakeHud(4500);
+    announce('تم تدوير شاشة السينما للوضع الأفقي');
+  }
+
+  function toggleCinemaFullscreen() {
+    sfx.pop();
+    closeHudFlyouts();
+    if (isRotated && document.body.classList.contains('cin-rotated-landscape')) {
+      isRotated = false;
+      document.body.classList.remove('cin-rotated-landscape');
+      updateRotateUI();
+    }
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else if (stageBox.requestFullscreen) {
+      stageBox.requestFullscreen().catch(() => {
+        showToast('اضغط زر «📱 تدوير الشاشة» للعرض الأفقي الكامل!');
+      });
+    } else if (htmlVideo.webkitEnterFullscreen && (activeEngine === 'html5' || activeEngine === 'local')) {
+      htmlVideo.webkitEnterFullscreen();
+    }
+  }
+
+  btnRotate.addEventListener('click', toggleScreenRotate);
+  btnHudRotate.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleScreenRotate();
+  });
+  btnFullscreen.addEventListener('click', toggleCinemaFullscreen);
+  btnHudFs.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleCinemaFullscreen();
+  });
+
+  document.addEventListener('fullscreenchange', () => {
+    const inFs = Boolean(document.fullscreenElement);
+    btnHudFs.classList.toggle('is-active', inFs);
+    if (!inFs && isRotated && !document.body.classList.contains('cin-rotated-landscape')) {
+      isRotated = false;
+      if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+        try { screen.orientation.unlock(); } catch {}
+      }
+      updateRotateUI();
+    }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isRotated) {
+      isRotated = false;
+      document.body.classList.remove('cin-rotated-landscape');
+      updateRotateUI();
+    }
   });
 
   btnNextQueue.addEventListener('click', () => {
@@ -1639,10 +2007,19 @@ export function createCinemaRoom(ctx) {
       isOpen = true;
       updateControlsEnabled();
       renderQueue();
+      syncFloatingMicUI();
+      updateRotateUI();
       startTimers();
+      wakeHud(3500);
+
+      // Hydrate fullscreen chat drawer from recent room chat history
+      if (fsChatMsgs.children.length === 0 && typeof ctx.getRecentChat === 'function') {
+        ctx.getRecentChat().forEach(appendFsChatBubble);
+      }
+
       if (!currentItem) {
         showOnlySlot('empty');
-        setStatusPills('🎬 جاهز للعرض', '✨ متزامنان');
+        setStatusPills('🎬 جاهز', '✨ متزامنان');
         showStageBadge('');
       }
       if (!ctx.isDemo() && ctx.isPartnerPresent() && ctx.getMyRole() === 'guest') {
@@ -1659,11 +2036,16 @@ export function createCinemaRoom(ctx) {
     close() {
       isOpen = false;
       hideSuggestions();
+      closeHudFlyouts();
+      toggleFsChat(false);
       stopTimers();
-      if (lightsOff) {
-        lightsOff = false;
-        document.body.classList.remove('cinema-lights-off');
-        btnLights.textContent = '🌙 إضاءة السينما';
+      if (isRotated) {
+        isRotated = false;
+        document.body.classList.remove('cin-rotated-landscape');
+        if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+          try { screen.orientation.unlock(); } catch {}
+        }
+        updateRotateUI();
       }
       if (document.fullscreenElement) {
         document.exitFullscreen().catch(() => {});
@@ -1687,6 +2069,7 @@ export function createCinemaRoom(ctx) {
       }
 
       if (msg.type === 'cin_yt_browse') {
+        switchCinemaTab('browse');
         ytBrowser.loading = false;
         ytBrowser.query = msg.query || '';
         ytBrowser.label = msg.label || msg.query || 'يوتيوب';

@@ -81,6 +81,9 @@ const dialogInviteUrl = document.getElementById('dialog-invite-url');
 const dialogNetNote = document.getElementById('dialog-net-note');
 
 // ==================== Game Context & Dynamic Lazy Loader ====================
+const chatSubscribers = new Set();
+const recentChatHistory = [];
+
 const gameCtx = {
   send(msg) {
     transport.send(msg);
@@ -110,6 +113,16 @@ const gameCtx = {
   },
   addVoiceChat(kind, author, audioUrl, durationSec) {
     return appendVoiceMessage(kind, author, audioUrl, durationSec);
+  },
+  sendChat(text) {
+    sendChatMessage(text);
+  },
+  onChat(fn) {
+    chatSubscribers.add(fn);
+    return () => chatSubscribers.delete(fn);
+  },
+  getRecentChat() {
+    return recentChatHistory.slice();
   },
 };
 
@@ -335,6 +348,8 @@ function leaveRoom() {
   voice.reset();
   Object.values(loadedGames).forEach((g) => g.close());
   transport.disconnect();
+  recentChatHistory.length = 0;
+  document.body.classList.remove('is-cinema-active', 'cin-rotated-landscape', 'cinema-lights-off');
   state.partner = {
     name: 'بانتظار الشريك...',
     avatar: '☁️',
@@ -358,6 +373,11 @@ function switchView(viewName, broadcast = false) {
     loadedGames[state.activeView].close();
   }
   state.activeView = viewName;
+
+  document.body.classList.toggle('is-cinema-active', viewName === 'cinema');
+  if (viewName !== 'cinema') {
+    document.body.classList.remove('cin-rotated-landscape', 'cinema-lights-off');
+  }
 
   ALL_VIEWS.forEach((name) => {
     const el = document.getElementById(`view-${name}`);
@@ -405,6 +425,13 @@ function appendChatMessage(kind, author, text) {
 
   chatMessages.appendChild(wrap);
   chatMessages.scrollTop = chatMessages.scrollHeight;
+
+  const entry = { kind, author, text };
+  recentChatHistory.push(entry);
+  if (recentChatHistory.length > 30) recentChatHistory.shift();
+  chatSubscribers.forEach((fn) => {
+    try { fn(entry); } catch {}
+  });
 
   if (kind === 'partner') {
     sfx.chat();
