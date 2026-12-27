@@ -346,10 +346,14 @@ export function createCinemaRoom(ctx) {
   // DOM refs
   const urlForm = document.getElementById('cin-url-form');
   const urlInput = document.getElementById('cin-url-input');
+  const suggestList = document.getElementById('cin-suggest-list');
   const btnPaste = document.getElementById('btn-cin-paste');
   const btnAddQueue = document.getElementById('btn-cin-add-queue');
   const localFileInput = document.getElementById('cin-local-file');
   const btnScreenShare = document.getElementById('btn-cin-screen-share');
+  const ytGrid = document.getElementById('cin-yt-grid');
+  const browseStatus = document.getElementById('cin-browse-status');
+  const btnYtRelated = document.getElementById('btn-cin-yt-related');
 
   const stageBox = document.getElementById('cin-stage-box');
   const emptyState = document.getElementById('cin-empty-state');
@@ -655,6 +659,10 @@ export function createCinemaRoom(ctx) {
     setStatusPills(item.badge || '🎬 سينما', autoplay ? '🔄 جاري التحميل...' : '⏸️ جاهز');
     showStageBadge(`${item.badge || '🎬'} ${item.title || ''}`);
     renderQueue();
+    if (item.platform === 'youtube') {
+      btnYtRelated.classList.remove('hidden');
+    }
+    renderYtBrowser();
 
     if (broadcast) {
       ctx.send({ type: 'cin_load', item: currentItem, autoplay });
@@ -1130,10 +1138,315 @@ export function createCinemaRoom(ctx) {
     }
   });
 
+  // ==================== Synced Live YouTube Browser ====================
+  const ytBrowser = {
+    query: '',
+    label: '🎬 ملخصات أفلام',
+    activeCat: 'ملخصات افلام',
+    byName: '',
+    items: [],
+    spotlightId: null,
+    spotlightBy: '',
+    loading: false,
+  };
+
+  let suggestDebounce = null;
+  let suppressScrollUntil = 0;
+  let lastScrollSentMs = 0;
+
+  function looksLikeMediaUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return false;
+    if (/https?:\/\//i.test(s)) return true;
+    if (/(?:youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|dai\.ly|twitch\.tv|soundcloud\.com|spotify\.com|netflix\.com|shahid\.mbc\.net)/i.test(s)) return true;
+    if (/\.(mp4|webm|ogg|mov|m4v|m3u8)(\?|$)/i.test(s)) return true;
+    return false;
+  }
+
+  function hideSuggestions() {
+    suggestList.classList.add('hidden');
+    suggestList.innerHTML = '';
+  }
+
+  function syncCategoryChips() {
+    document.querySelectorAll('[data-cin-yt-cat]').forEach((chip) => {
+      chip.classList.toggle('is-selected', chip.dataset.cinYtCat === ytBrowser.activeCat);
+    });
+  }
+
+  function updateBrowseStatusBanner() {
+    if (ytBrowser.loading) {
+      browseStatus.textContent = `🔍 جاري البحث عن: «${ytBrowser.label}»...`;
+      return;
+    }
+    if (ytBrowser.spotlightId && ytBrowser.spotlightBy) {
+      browseStatus.textContent = `👆 ${ytBrowser.spotlightBy} يشير لفيديو!`;
+      return;
+    }
+    if (ytBrowser.byName && ytBrowser.label) {
+      browseStatus.textContent = `👀 ${ytBrowser.byName} يتصفح الآن: ${ytBrowser.label} (${ytBrowser.items.length})`;
+      return;
+    }
+    browseStatus.textContent = `📺 ${ytBrowser.label || 'يوتيوب المباشر'} (${ytBrowser.items.length})`;
+  }
+
+  function ytItemToMedia(v) {
+    return {
+      platform: 'youtube',
+      id: v.id,
+      url: `https://www.youtube.com/watch?v=${v.id}`,
+      title: v.title || `فيديو يوتيوب (${v.id})`,
+      badge: '▶️ يوتيوب',
+      syncMode: 'full',
+      startSec: 0,
+    };
+  }
+
+  function renderYtBrowser() {
+    syncCategoryChips();
+    updateBrowseStatusBanner();
+
+    if (ytBrowser.loading) {
+      ytGrid.innerHTML = '<div class="cin-yt-loading">🔍 جاري جلب فيديوهات يوتيوب المباشرة لكما...</div>';
+      return;
+    }
+
+    if (!ytBrowser.items || ytBrowser.items.length === 0) {
+      ytGrid.innerHTML = '<div class="cin-yt-loading">🎬 لم يتم العثور على نتائج — جرّب كلمة بحث أخرى أو اختر قسماً بالأعلى!</div>';
+      return;
+    }
+
+    ytGrid.innerHTML = '';
+    ytBrowser.items.forEach((v) => {
+      const card = document.createElement('article');
+      const isPlaying = currentItem && currentItem.platform === 'youtube' && currentItem.id === v.id;
+      const isSpot = ytBrowser.spotlightId === v.id;
+      card.className = `cin-yt-card${isPlaying ? ' is-playing' : ''}${isSpot ? ' is-spotlight' : ''}`;
+      card.dataset.ytId = v.id;
+
+      if (isSpot) {
+        const tag = document.createElement('span');
+        tag.className = 'cin-yt-spotlight-tag';
+        tag.textContent = `👆 ${ytBrowser.spotlightBy || 'إشارة'} يشير هنا!`;
+        card.appendChild(tag);
+      }
+
+      const thumbBtn = document.createElement('button');
+      thumbBtn.type = 'button';
+      thumbBtn.className = 'cin-yt-thumb-btn';
+      thumbBtn.setAttribute('aria-label', `تشغيل ${v.title}`);
+      const img = document.createElement('img');
+      img.src = v.thumb || `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`;
+      img.alt = v.title;
+      img.loading = 'lazy';
+      img.width = 320;
+      img.height = 180;
+      const dur = document.createElement('span');
+      dur.className = 'cin-yt-dur';
+      dur.textContent = v.dur || 'فيديو';
+      thumbBtn.append(img, dur);
+      thumbBtn.addEventListener('click', () => {
+        sfx.pop();
+        loadMediaItem(ytItemToMedia(v), true, true);
+      });
+
+      const body = document.createElement('div');
+      body.className = 'cin-yt-body';
+      const titleEl = document.createElement('div');
+      titleEl.className = 'cin-yt-title';
+      titleEl.textContent = v.title;
+      const metaEl = document.createElement('div');
+      metaEl.className = 'cin-yt-meta';
+      metaEl.textContent = [v.channel, v.views].filter(Boolean).join(' • ') || 'YouTube';
+      body.append(titleEl, metaEl);
+
+      const actions = document.createElement('div');
+      actions.className = 'cin-yt-actions';
+
+      const playBtn = document.createElement('button');
+      playBtn.type = 'button';
+      playBtn.className = 'cin-yt-act-btn cin-yt-act-play';
+      playBtn.textContent = isPlaying ? '🔊 يعمل الآن' : '▶️ شغّل معاً';
+      playBtn.addEventListener('click', () => {
+        sfx.pop();
+        loadMediaItem(ytItemToMedia(v), true, true);
+      });
+
+      const qBtn = document.createElement('button');
+      qBtn.type = 'button';
+      qBtn.className = 'cin-yt-act-btn';
+      qBtn.textContent = '➕';
+      qBtn.title = 'إضافة لقائمة السهرة';
+      qBtn.setAttribute('aria-label', `إضافة ${v.title} لقائمة السهرة`);
+      qBtn.addEventListener('click', () => {
+        addItemToQueue(ytItemToMedia(v));
+      });
+
+      const spotBtn = document.createElement('button');
+      spotBtn.type = 'button';
+      spotBtn.className = 'cin-yt-act-btn';
+      spotBtn.textContent = '👆';
+      spotBtn.title = 'أشر لهذا الفيديو ليظهر لشريكك فوراً!';
+      spotBtn.setAttribute('aria-label', `الإشارة لفيديو ${v.title}`);
+      spotBtn.addEventListener('click', () => {
+        sfx.pop();
+        const myName = ctx.getMe().name || 'أنت';
+        ytBrowser.spotlightId = v.id;
+        ytBrowser.spotlightBy = myName;
+        renderYtBrowser();
+        ctx.send({ type: 'cin_yt_spot', id: v.id, title: v.title, byName: myName });
+        showToast(`👆 أشرتَ إلى «${v.title.slice(0, 36)}» عند شريكك!`);
+      });
+
+      actions.append(playBtn, qBtn, spotBtn);
+      card.append(thumbBtn, body, actions);
+      ytGrid.appendChild(card);
+    });
+  }
+
+  function broadcastYtBrowserState() {
+    ctx.send({
+      type: 'cin_yt_browse',
+      query: ytBrowser.query,
+      label: ytBrowser.label,
+      activeCat: ytBrowser.activeCat,
+      byName: ytBrowser.byName,
+      items: ytBrowser.items,
+      spotlightId: ytBrowser.spotlightId,
+      spotlightBy: ytBrowser.spotlightBy,
+    });
+  }
+
+  async function performYouTubeBrowse(query, { label = '', activeCat = '', broadcast = true, isRelated = false, videoId = '' } = {}) {
+    hideSuggestions();
+    ytBrowser.loading = true;
+    ytBrowser.query = query;
+    ytBrowser.label = label || query;
+    ytBrowser.activeCat = activeCat;
+    ytBrowser.byName = ctx.getMe().name || 'أنت';
+    ytBrowser.spotlightId = null;
+    ytBrowser.spotlightBy = '';
+    renderYtBrowser();
+
+    try {
+      const endpoint = isRelated
+        ? `/api/yt/related?v=${encodeURIComponent(videoId)}`
+        : `/api/yt/search?q=${encodeURIComponent(query)}`;
+      const res = await fetch(endpoint, { cache: 'no-store' });
+      const data = await res.json();
+      ytBrowser.items = Array.isArray(data?.items) ? data.items : [];
+    } catch {
+      ytBrowser.items = [];
+    } finally {
+      ytBrowser.loading = false;
+      suppressScrollUntil = performance.now() + 400;
+      ytGrid.scrollTop = 0;
+      renderYtBrowser();
+      if (broadcast) {
+        broadcastYtBrowserState();
+      }
+    }
+  }
+
+  // Live Scroll Sync inside YouTube Browser Grid!
+  ytGrid.addEventListener('scroll', () => {
+    if (!isOpen || performance.now() < suppressScrollUntil) return;
+    if (ctx.isDemo() || !ctx.isPartnerPresent()) return;
+    const now = performance.now();
+    if (now - lastScrollSentMs < 160) return;
+    const maxScroll = ytGrid.scrollHeight - ytGrid.clientHeight;
+    if (maxScroll <= 20) return;
+    lastScrollSentMs = now;
+    const ratio = Math.round((ytGrid.scrollTop / maxScroll) * 1000) / 1000;
+    ctx.send({ type: 'cin_yt_scroll', ratio });
+  }, { passive: true });
+
+  // Live YouTube Autocomplete Suggestions while typing
+  urlInput.addEventListener('input', () => {
+    const val = urlInput.value.trim();
+    if (suggestDebounce) clearTimeout(suggestDebounce);
+    if (val.length < 2 || looksLikeMediaUrl(val)) {
+      hideSuggestions();
+      return;
+    }
+    suggestDebounce = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/yt/suggest?q=${encodeURIComponent(val)}`, { cache: 'no-store' });
+        const data = await res.json();
+        const sugs = Array.isArray(data?.suggestions) ? data.suggestions.slice(0, 6) : [];
+        if (sugs.length === 0 || document.activeElement !== urlInput) {
+          hideSuggestions();
+          return;
+        }
+        suggestList.innerHTML = '';
+        sugs.forEach((s) => {
+          const opt = document.createElement('button');
+          opt.type = 'button';
+          opt.className = 'cin-suggest-item';
+          opt.setAttribute('role', 'option');
+          opt.textContent = `🔍 ${s}`;
+          opt.addEventListener('pointerdown', (ev) => {
+            ev.preventDefault();
+            sfx.pop();
+            urlInput.value = s;
+            performYouTubeBrowse(s, { label: s, activeCat: '', broadcast: true });
+          });
+          suggestList.appendChild(opt);
+        });
+        suggestList.classList.remove('hidden');
+      } catch {
+        hideSuggestions();
+      }
+    }, 240);
+  });
+
+  urlInput.addEventListener('blur', () => {
+    setTimeout(hideSuggestions, 160);
+  });
+
+  urlInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hideSuggestions();
+  });
+
+  document.querySelectorAll('[data-cin-yt-cat]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      sfx.pop();
+      const cat = chip.dataset.cinYtCat;
+      const chipLabel = chip.textContent.trim();
+      if (cat === '__related__') {
+        if (currentItem && currentItem.platform === 'youtube') {
+          performYouTubeBrowse('', {
+            label: '✨ فيديوهات مشابهة',
+            activeCat: '__related__',
+            broadcast: true,
+            isRelated: true,
+            videoId: currentItem.id,
+          });
+        }
+        return;
+      }
+      performYouTubeBrowse(cat, { label: chipLabel, activeCat: cat, broadcast: true });
+    });
+  });
+
   // ==================== UI Controls Wiring ====================
   urlForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    const res = parseMediaUrl(urlInput.value);
+    const raw = urlInput.value.trim();
+    if (!raw) {
+      showToast('🔍 اكتب كلمة بحث ليوتيوب أو الصق رابط أي فيديو!');
+      return;
+    }
+    hideSuggestions();
+
+    // If user typed search keywords (not a URL), search LIVE YouTube for BOTH players!
+    if (!looksLikeMediaUrl(raw)) {
+      sfx.pop();
+      performYouTubeBrowse(raw, { label: raw, activeCat: '', broadcast: true });
+      return;
+    }
+
+    const res = parseMediaUrl(raw);
     if (res.error) {
       showToast(res.error);
       return;
@@ -1144,7 +1457,17 @@ export function createCinemaRoom(ctx) {
   });
 
   btnAddQueue.addEventListener('click', () => {
-    const res = parseMediaUrl(urlInput.value);
+    const raw = urlInput.value.trim();
+    if (!raw) {
+      showToast('الصق رابطاً أو اضغط «➕» على أي فيديو من متصفح يوتيوب بالأسفل! 🍿');
+      return;
+    }
+    if (!looksLikeMediaUrl(raw)) {
+      sfx.pop();
+      performYouTubeBrowse(raw, { label: raw, activeCat: '', broadcast: true });
+      return;
+    }
+    const res = parseMediaUrl(raw);
     if (res.error) {
       showToast(res.error);
       return;
@@ -1160,28 +1483,14 @@ export function createCinemaRoom(ctx) {
         urlInput.value = clip.trim();
         urlInput.focus();
         sfx.pop();
-        showToast('📋 تم لصق الرابط! اضغط «▶️ شغّل الآن» أو «➕ للقائمة»');
+        showToast('📋 تم لصق الرابط! اضغط «🔍 بحث / تشغيل» أو «➕ للقائمة»');
       } else {
         showToast('الحافظة فارغة — انسخ رابط فيديو أولاً 📋');
       }
     } catch {
       urlInput.focus();
-      showToast('اضغط مطوّلاً داخل خانة الرابط واختر «لصق» 📋');
+      showToast('اضغط مطوّلاً داخل خانة البحث واختر «لصق» 📋');
     }
-  });
-
-  document.querySelectorAll('[data-cin-preset]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const url = btn.dataset.cinPreset;
-      const title = btn.dataset.cinTitle || '';
-      const res = parseMediaUrl(url, title);
-      if (res.error) {
-        showToast(res.error);
-        return;
-      }
-      sfx.pop();
-      loadMediaItem(res, true, true);
-    });
   });
 
   localFileInput.addEventListener('change', () => {
@@ -1338,11 +1647,18 @@ export function createCinemaRoom(ctx) {
       }
       if (!ctx.isDemo() && ctx.isPartnerPresent() && ctx.getMyRole() === 'guest') {
         ctx.send({ type: 'cin_hello' });
+        if (ytBrowser.items.length === 0) {
+          renderYtBrowser();
+        }
+      } else if (ytBrowser.items.length === 0) {
+        // Host / Demo automatically populates live YouTube shelf and shares it!
+        performYouTubeBrowse('ملخصات افلام', { label: '🎬 ملخصات أفلام', activeCat: 'ملخصات افلام', broadcast: true });
       }
     },
 
     close() {
       isOpen = false;
+      hideSuggestions();
       stopTimers();
       if (lightsOff) {
         lightsOff = false;
@@ -1361,11 +1677,51 @@ export function createCinemaRoom(ctx) {
 
       if (msg.type === 'cin_hello') {
         if (queue.length > 0) broadcastQueue();
+        if (ytBrowser.items.length > 0) broadcastYtBrowserState();
         if (currentItem && currentItem.platform !== 'screen' && currentItem.platform !== 'local') {
           const t = await getCurrentTimeSec();
           const playing = await getIsPlaying();
           ctx.send({ type: 'cin_load', item: { ...currentItem, startSec: Math.floor(t) }, autoplay: playing });
         }
+        return;
+      }
+
+      if (msg.type === 'cin_yt_browse') {
+        ytBrowser.loading = false;
+        ytBrowser.query = msg.query || '';
+        ytBrowser.label = msg.label || msg.query || 'يوتيوب';
+        ytBrowser.activeCat = msg.activeCat || '';
+        ytBrowser.byName = msg.byName || ctx.getPartner().name;
+        ytBrowser.items = Array.isArray(msg.items) ? msg.items : [];
+        ytBrowser.spotlightId = msg.spotlightId || null;
+        ytBrowser.spotlightBy = msg.spotlightBy || '';
+        suppressScrollUntil = performance.now() + 450;
+        ytGrid.scrollTop = 0;
+        renderYtBrowser();
+        showToast(`🔍 ${ytBrowser.byName} يتصفح الآن: ${ytBrowser.label}`);
+        return;
+      }
+
+      if (msg.type === 'cin_yt_scroll' && typeof msg.ratio === 'number') {
+        const maxScroll = ytGrid.scrollHeight - ytGrid.clientHeight;
+        if (maxScroll > 20) {
+          suppressScrollUntil = performance.now() + 450;
+          ytGrid.scrollTop = Math.round(Math.max(0, Math.min(1, msg.ratio)) * maxScroll);
+        }
+        return;
+      }
+
+      if (msg.type === 'cin_yt_spot' && msg.id) {
+        ytBrowser.spotlightId = msg.id;
+        ytBrowser.spotlightBy = msg.byName || ctx.getPartner().name;
+        renderYtBrowser();
+        const card = ytGrid.querySelector(`[data-yt-id="${CSS.escape(msg.id)}"]`);
+        if (card) {
+          suppressScrollUntil = performance.now() + 600;
+          card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        sfx.pop();
+        showToast(`👆 ${ytBrowser.spotlightBy} يشير إلى: «${(msg.title || 'فيديو').slice(0, 42)}»!`);
         return;
       }
 

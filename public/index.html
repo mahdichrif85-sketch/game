@@ -289,9 +289,9 @@
                   <div class="cinema-hero-inner">
                     <div class="game-card-icon cinema-hero-icon">🎬</div>
                     <div class="game-card-body">
-                      <span class="game-tag">يوتيوب × فيميو × تويتش × أفلام × بث شاشة</span>
-                      <h3>سينما Meriem — شاهدا معاً لحظياً 🍿✨</h3>
-                      <p>مزامنة فورية للتشغيل والإيقاف والتقديم على يوتيوب ومنصات المشاهدة وروابط الأفلام، مع قائمة سهرة مشتركة، وضع سينما مظلم 🌙، وتفاعلات طائرة فوق الفيديو أثناء المكالمة الصوتية!</p>
+                      <span class="game-tag">تصفح يوتيوب مباشر معاً × منصات × بث شاشة</span>
+                      <h3>سينما Meriem — شاهدا وتصفحا يوتيوب معاً 🍿✨</h3>
+                      <p>ابحثا وتصفحا يوتيوب مباشرة أمام بعضكما (بنفس النتائج والتمرير والإشارة 👆)، مع مزامنة فورية للتشغيل والإيقاف والتقديم، قائمة سهرة، وضع سينما مظلم 🌙، وتفاعلات فوق الفيديو!</p>
                     </div>
                   </div>
                   <span class="game-card-cta">ادخلا قاعة السينما 🍿 ←</span>
@@ -1170,20 +1170,22 @@
               </div>
             </div>
 
-            <!-- Universal Link Bar + Smart Platform Actions -->
+            <!-- Universal Live YouTube Search + Smart Link Bar -->
             <form id="cin-url-form" class="cin-url-bar">
-              <label for="cin-url-input" class="visually-hidden">الصق رابط يوتيوب أو منصة مشاهدة أو فيديو مباشر</label>
-              <input
-                id="cin-url-input"
-                type="text"
-                inputmode="url"
-                autocomplete="off"
-                placeholder="الصق رابط يوتيوب، فيميو، ديلي موشن، تويتش، سبوتيفاي، أو رابط MP4/M3U8..."
-                class="pastel-input cin-url-input"
-              >
+              <div class="cin-search-wrap">
+                <label for="cin-url-input" class="visually-hidden">ابحث في يوتيوب مباشرة أو الصق رابط فيديو</label>
+                <input
+                  id="cin-url-input"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="🔍 ابحث في يوتيوب مباشرة (ملخصات، أغاني، أنمي...) أو الصق رابط أي منصة..."
+                  class="pastel-input cin-url-input"
+                >
+                <div id="cin-suggest-list" class="cin-suggest-list hidden" role="listbox" aria-label="اقتراحات بحث يوتيوب"></div>
+              </div>
               <div class="cin-url-actions">
+                <button type="submit" id="btn-cin-play-now" class="btn btn-primary btn-sm">🔍 بحث / تشغيل</button>
                 <button type="button" id="btn-cin-paste" class="btn btn-soft btn-sm" title="لصق الرابط من الحافظة">📋 لصق</button>
-                <button type="submit" id="btn-cin-play-now" class="btn btn-primary btn-sm">▶️ شغّل الآن</button>
                 <button type="button" id="btn-cin-add-queue" class="btn btn-mint btn-sm">➕ للقائمة</button>
               </div>
             </form>
@@ -1284,29 +1286,31 @@
               <span id="cin-time-readout" class="cin-time-readout">00:00</span>
             </div>
 
-            <!-- Quick Ready-to-Watch Presets -->
-            <div class="cin-presets-box">
+            <!-- LIVE SYNCED YOUTUBE BROWSER (يظهر عند الطرفين لحظياً!) -->
+            <div class="cin-yt-browser" id="cin-yt-browser">
               <div class="cin-section-head">
-                <strong>✨ اختيارات جاهزة للتجربة السريعة:</strong>
-                <span class="cin-section-sub">تشتغل بضغطة واحدة عندكما معاً!</span>
+                <div class="cin-yt-head-title">
+                  <strong>📺 متصفح يوتيوب المباشر المشترك</strong>
+                  <span id="cin-browse-status" class="cin-browse-pill">✨ تصفح يظهر عندكما معاً</span>
+                </div>
+                <span class="cin-section-sub">ابحث أو اختر قسماً — والتمرير والإشارة 👆 يتزامنان للطرفين!</span>
               </div>
-              <div class="cin-presets-grid" id="cin-presets-grid">
-                <button type="button" class="cin-preset-btn" data-cin-preset="https://www.youtube.com/watch?v=jfKfPfyJRdk" data-cin-title="🎧 بث Lofi هادئ للسهرة (يوتيوب)">
-                  <span>🎧</span>
-                  <div><strong>Lofi Chill للسهرة</strong><small>يوتيوب مباشر</small></div>
-                </button>
-                <button type="button" class="cin-preset-btn" data-cin-preset="https://www.youtube.com/watch?v=WhWc3b3KhnY" data-cin-title="🌸 فيلم أنيميشن قصير رائع — Spring (HD)">
-                  <span>🌸</span>
-                  <div><strong>فيلم أنيميشن Spring</strong><small>فيلم قصير ساحر</small></div>
-                </button>
-                <button type="button" class="cin-preset-btn" data-cin-preset="https://www.youtube.com/watch?v=aqz-KE-bpKQ" data-cin-title="🐰 فيلم أنيميشن قصير — Big Buck Bunny (4K)">
-                  <span>🐰</span>
-                  <div><strong>أنيميشن Big Buck Bunny</strong><small>كوميدي قصير 4K</small></div>
-                </button>
-                <button type="button" class="cin-preset-btn" data-cin-preset="https://www.youtube.com/watch?v=4xDzrJKXOOY" data-cin-title="🌌 موسيقى ليلية هادئة — Synthwave (يوتيوب)">
-                  <span>🌌</span>
-                  <div><strong>أجواء ليلية Synthwave</strong><small>يوتيوب مباشر</small></div>
-                </button>
+
+              <!-- Synced YouTube Category Tabs -->
+              <div class="cin-yt-cats" role="tablist" aria-label="أقسام تصفح يوتيوب المشترك">
+                <button type="button" class="choice-chip is-selected" data-cin-yt-cat="ملخصات افلام">🎬 ملخصات أفلام</button>
+                <button type="button" class="choice-chip" data-cin-yt-cat="اغاني عربية هادئة">🎵 أغاني عربية</button>
+                <button type="button" class="choice-chip" data-cin-yt-cat="مقالب مضحكة ومواقف">😂 ضحك ومقالب</button>
+                <button type="button" class="choice-chip" data-cin-yt-cat="lofi hip hop chill beats">🎧 لوفاي وهدوء</button>
+                <button type="button" class="choice-chip" data-cin-yt-cat="ملخص انمي">🎌 أنمي وكرتون</button>
+                <button type="button" class="choice-chip" data-cin-yt-cat="اهداف ومهارات كرة قدم">⚽ كرة قدم</button>
+                <button type="button" class="choice-chip" data-cin-yt-cat="تحديات العاب مضحكة">🎮 ألعاب</button>
+                <button type="button" class="choice-chip hidden" id="btn-cin-yt-related" data-cin-yt-cat="__related__">✨ فيديوهات مشابهة</button>
+              </div>
+
+              <!-- Synced Scrollable Live YouTube Results Grid -->
+              <div id="cin-yt-grid" class="cin-yt-grid" aria-live="polite">
+                <div class="cin-yt-loading">🔍 جاري فتح يوتيوب المباشر...</div>
               </div>
             </div>
 

@@ -21,15 +21,232 @@ const MIME_TYPES = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
-const server = http.createServer((req, res) => {
+// ==================== Live YouTube Browse / Search / Related Proxy (Zero API Key) ====================
+const ytCache = new Map();
+const YT_CACHE_TTL_MS = 5 * 60 * 1000;
+const YT_CLIENT_CTX = { clientName: 'WEB', clientVersion: '2.20250101.00.00', hl: 'ar', gl: 'DZ' };
+const YT_HEADERS = {
+  'Content-Type': 'application/json',
+  'Accept-Language': 'ar,en;q=0.8',
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+};
+
+function ytCacheGet(key) {
+  const hit = ytCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.exp) {
+    ytCache.delete(key);
+    return null;
+  }
+  return hit.val;
+}
+
+function ytCacheSet(key, val) {
+  if (ytCache.size > 140) {
+    const firstKey = ytCache.keys().next().value;
+    if (firstKey) ytCache.delete(firstKey);
+  }
+  ytCache.set(key, { val, exp: Date.now() + YT_CACHE_TTL_MS });
+}
+
+function extractVideoFromLockup(lm) {
+  if (!lm || !lm.contentId || lm.contentId.length !== 11) return null;
+  if (lm.contentType && lm.contentType !== 'LOCKUP_CONTENT_TYPE_VIDEO') return null;
+  const title = lm.metadata?.lockupMetadataViewModel?.title?.content || '';
+  if (!title) return null;
+  const rows = lm.metadata?.lockupMetadataViewModel?.metadata?.contentMetadataViewModel?.metadataRows || [];
+  const channel = rows[0]?.metadataParts?.[0]?.text?.content || '';
+  const views = rows[1]?.metadataParts?.[0]?.text?.content || '';
+  let dur = '';
+  const overlays = lm.contentImage?.thumbnailViewModel?.overlays || [];
+  for (const ov of overlays) {
+    const badges = ov?.thumbnailBottomOverlayViewModel?.badges || [];
+    for (const b of badges) {
+      if (b?.thumbnailBadgeViewModel?.text) {
+        dur = b.thumbnailBadgeViewModel.text;
+        break;
+      }
+    }
+    if (dur) break;
+  }
+  return {
+    id: lm.contentId,
+    title: title.slice(0, 110),
+    channel: channel.slice(0, 50),
+    dur: dur || 'فيديو',
+    views: views.slice(0, 32),
+    thumb: `https://i.ytimg.com/vi/${lm.contentId}/mqdefault.jpg`,
+  };
+}
+
+function extractVideoFromRenderer(v) {
+  if (!v || !v.videoId || v.videoId.length !== 11) return null;
+  const title = v.title?.simpleText || (v.title?.runs || []).map((x) => x.text).join('') || '';
+  if (!title) return null;
+  const channel = v.ownerText?.runs?.[0]?.text
+    || v.longBylineText?.runs?.[0]?.text
+    || v.shortBylineText?.runs?.[0]?.text
+    || '';
+  const isLive = Boolean(v.badges?.some((b) => b?.metadataBadgeRenderer?.style === 'BADGE_STYLE_TYPE_LIVE_NOW'));
+  const dur = v.lengthText?.simpleText || (isLive ? 'مباشر 🔴' : '');
+  const views = v.shortViewCountText?.simpleText || v.viewCountText?.simpleText || '';
+  return {
+    id: v.videoId,
+    title: title.slice(0, 110),
+    channel: channel.slice(0, 50),
+    dur: dur || 'فيديو',
+    views: views.slice(0, 32),
+    thumb: `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`,
+  };
+}
+
+async function fetchYouTubeSearch(query) {
+  const cleanQ = String(query || '').trim().slice(0, 100);
+  if (!cleanQ) return [];
+  const cacheKey = `s:${cleanQ.toLowerCase()}`;
+  const cached = ytCacheGet(cacheKey);
+  if (cached) return cached;
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 6500);
+  try {
+    const resp = await fetch('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
+      method: 'POST',
+      headers: YT_HEADERS,
+      signal: ctrl.signal,
+      body: JSON.stringify({ context: { client: YT_CLIENT_CTX }, query: cleanQ }),
+    });
+    if (!resp.ok) return [];
+    const json = await resp.json();
+    const sections = json?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
+    const seen = new Set();
+    const out = [];
+    for (const sec of sections) {
+      for (const it of sec?.itemSectionRenderer?.contents || []) {
+        const parsed = it?.videoRenderer
+          ? extractVideoFromRenderer(it.videoRenderer)
+          : it?.lockupViewModel
+            ? extractVideoFromLockup(it.lockupViewModel)
+            : null;
+        if (parsed && !seen.has(parsed.id)) {
+          seen.add(parsed.id);
+          out.push(parsed);
+          if (out.length >= 18) break;
+        }
+      }
+      if (out.length >= 18) break;
+    }
+    if (out.length > 0) ytCacheSet(cacheKey, out);
+    return out;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchYouTubeRelated(videoId) {
+  const cleanId = String(videoId || '').trim().slice(0, 11);
+  if (!/^[A-Za-z0-9_-]{11}$/.test(cleanId)) return [];
+  const cacheKey = `r:${cleanId}`;
+  const cached = ytCacheGet(cacheKey);
+  if (cached) return cached;
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 6500);
+  try {
+    const resp = await fetch('https://www.youtube.com/youtubei/v1/next?prettyPrint=false', {
+      method: 'POST',
+      headers: YT_HEADERS,
+      signal: ctrl.signal,
+      body: JSON.stringify({ context: { client: YT_CLIENT_CTX }, videoId: cleanId }),
+    });
+    if (!resp.ok) return [];
+    const json = await resp.json();
+    const results = json?.contents?.twoColumnWatchNextResults?.secondaryResults?.secondaryResults?.results || [];
+    const seen = new Set([cleanId]);
+    const out = [];
+    for (const item of results) {
+      const parsed = item?.lockupViewModel
+        ? extractVideoFromLockup(item.lockupViewModel)
+        : item?.compactVideoRenderer
+          ? extractVideoFromRenderer(item.compactVideoRenderer)
+          : null;
+      if (parsed && !seen.has(parsed.id)) {
+        seen.add(parsed.id);
+        out.push(parsed);
+        if (out.length >= 16) break;
+      }
+    }
+    if (out.length > 0) ytCacheSet(cacheKey, out);
+    return out;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchYouTubeSuggest(query) {
+  const cleanQ = String(query || '').trim().slice(0, 60);
+  if (cleanQ.length < 2) return [];
+  const cacheKey = `g:${cleanQ.toLowerCase()}`;
+  const cached = ytCacheGet(cacheKey);
+  if (cached) return cached;
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 3500);
+  try {
+    const resp = await fetch(
+      `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=ar&q=${encodeURIComponent(cleanQ)}`,
+      { signal: ctrl.signal }
+    );
+    if (!resp.ok) return [];
+    const json = await resp.json();
+    const list = Array.isArray(json?.[1]) ? json[1].filter((x) => typeof x === 'string').slice(0, 7) : [];
+    ytCacheSet(cacheKey, list);
+    return list;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function sendApiJson(res, statusCode, payload) {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(JSON.stringify(payload));
+}
+
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
 
   if (url.pathname === '/api/health') {
-    res.writeHead(200, {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-    });
-    res.end(JSON.stringify({ ok: true, relay: true, rooms: rooms.size }));
+    sendApiJson(res, 200, { ok: true, relay: true, yt: true, rooms: rooms.size });
+    return;
+  }
+
+  if (url.pathname === '/api/yt/search') {
+    const q = url.searchParams.get('q') || '';
+    const items = await fetchYouTubeSearch(q);
+    sendApiJson(res, 200, { ok: true, query: q, items });
+    return;
+  }
+
+  if (url.pathname === '/api/yt/related') {
+    const v = url.searchParams.get('v') || '';
+    const items = await fetchYouTubeRelated(v);
+    sendApiJson(res, 200, { ok: true, videoId: v, items });
+    return;
+  }
+
+  if (url.pathname === '/api/yt/suggest') {
+    const q = url.searchParams.get('q') || '';
+    const suggestions = await fetchYouTubeSuggest(q);
+    sendApiJson(res, 200, { ok: true, query: q, suggestions });
     return;
   }
 
