@@ -1,0 +1,1469 @@
+// ============================================================================
+// لعبة Meriem 👑💖 — View 9: Watch Party Cinema Room (سينما Meriem 🍿🎬)
+// Multi-Platform Synced Cinema: YouTube API • Vimeo API • Dailymotion • Twitch
+// SoundCloud • Spotify • Direct MP4/HLS • Local File Sync • PC Tab Screen Share
+// ============================================================================
+
+import { sfx, showToast } from '../sound.js';
+
+const ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+];
+
+const SPEEDS = [1, 1.25, 1.5, 0.75];
+const DRIFT_TOLERANCE_SEC = 1.8;
+
+const DRM_DOMAINS = ['netflix.com', 'shahid.mbc.net', 'disneyplus.com', 'primevideo.com', 'osn.com', 'watchit.com', 'starzplay.com'];
+
+let ytApiPromise = null;
+let vimeoApiPromise = null;
+let hlsLibPromise = null;
+
+function loadScriptOnce(src, checkReady, timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    if (checkReady()) {
+      resolve();
+      return;
+    }
+    const existing = document.querySelector(`script[src="${src}"]`);
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (ok) resolve();
+      else reject(new Error('Script load failed'));
+    };
+    const timer = setTimeout(() => finish(checkReady()), timeoutMs);
+
+    if (existing) {
+      const poll = setInterval(() => {
+        if (checkReady()) {
+          clearInterval(poll);
+          finish(true);
+        }
+      }, 120);
+      setTimeout(() => clearInterval(poll), timeoutMs);
+      return;
+    }
+
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = true;
+    s.onload = () => {
+      if (checkReady()) finish(true);
+      else {
+        const poll = setInterval(() => {
+          if (checkReady()) {
+            clearInterval(poll);
+            finish(true);
+          }
+        }, 80);
+        setTimeout(() => clearInterval(poll), timeoutMs);
+      }
+    };
+    s.onerror = () => finish(false);
+    document.head.appendChild(s);
+  });
+}
+
+function loadYouTubeAPI() {
+  if (window.YT && window.YT.Player) return Promise.resolve();
+  if (!ytApiPromise) {
+    ytApiPromise = new Promise((resolve, reject) => {
+      const prev = window.onYouTubeIframeAPIReady;
+      const timer = setTimeout(() => {
+        if (window.YT && window.YT.Player) resolve();
+        else reject(new Error('YouTube API timeout'));
+      }, 8000);
+
+      window.onYouTubeIframeAPIReady = () => {
+        clearTimeout(timer);
+        if (typeof prev === 'function') prev();
+        resolve();
+      };
+
+      const s = document.createElement('script');
+      s.src = 'https://www.youtube.com/iframe_api';
+      s.async = true;
+      s.onerror = () => {
+        clearTimeout(timer);
+        ytApiPromise = null;
+        reject(new Error('YouTube API error'));
+      };
+      document.head.appendChild(s);
+    });
+  }
+  return ytApiPromise;
+}
+
+function loadVimeoAPI() {
+  if (window.Vimeo && window.Vimeo.Player) return Promise.resolve();
+  if (!vimeoApiPromise) {
+    vimeoApiPromise = loadScriptOnce(
+      'https://player.vimeo.com/api/player.js',
+      () => Boolean(window.Vimeo && window.Vimeo.Player)
+    ).catch((err) => {
+      vimeoApiPromise = null;
+      throw err;
+    });
+  }
+  return vimeoApiPromise;
+}
+
+function loadHlsLib() {
+  if (window.Hls) return Promise.resolve();
+  if (!hlsLibPromise) {
+    hlsLibPromise = loadScriptOnce(
+      'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js',
+      () => Boolean(window.Hls)
+    ).catch((err) => {
+      hlsLibPromise = null;
+      throw err;
+    });
+  }
+  return hlsLibPromise;
+}
+
+function parseStartSeconds(rawT) {
+  if (!rawT) return 0;
+  if (/^\d+$/.test(rawT)) return Number(rawT);
+  const m = rawT.match(/(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/i);
+  if (!m) return 0;
+  return (Number(m[1] || 0) * 3600) + (Number(m[2] || 0) * 60) + Number(m[3] || 0);
+}
+
+function formatClock(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  const mm = String(m).padStart(2, '0');
+  const ss = String(r).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+export function parseMediaUrl(rawInput, customTitle = '') {
+  const trimmed = String(rawInput || '').trim();
+  if (!trimmed) return { error: 'الرجاء لصق رابط فيديو أولاً 🎬' };
+
+  // Extract URL even if pasted with Arabic share text from mobile YouTube/WhatsApp
+  const urlMatch = trimmed.match(/https?:\/\/[^\s]+/i);
+  let candidate = urlMatch ? urlMatch[0] : trimmed;
+  if (!/^https?:\/\//i.test(candidate)) {
+    candidate = `https://${candidate}`;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return { error: 'الرابط غير صالح! تأكد من نسخ الرابط بالكامل 🔗' };
+  }
+
+  const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+  const path = parsed.pathname;
+
+  if (DRM_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`))) {
+    return {
+      drm: true,
+      error: 'ℹ️ منصات مثل نتفلكس وشاهد محمية ضد التضمين المباشر — افتحها في تبويب الكمبيوتر واضغط «🖥️ بث تبويب» لمشاهدتها معاً!',
+    };
+  }
+
+  // 1. YouTube (watch, youtu.be, shorts, live, embed)
+  if (host === 'youtu.be' || host.endsWith('youtube.com')) {
+    let ytId = '';
+    if (host === 'youtu.be') {
+      ytId = path.split('/').filter(Boolean)[0] || '';
+    } else if (path === '/watch') {
+      ytId = parsed.searchParams.get('v') || '';
+    } else {
+      const m = path.match(/^\/(?:shorts|live|embed|v)\/([A-Za-z0-9_-]{11})/);
+      if (m) ytId = m[1];
+    }
+    ytId = ytId.slice(0, 11);
+    if (!/^[A-Za-z0-9_-]{11}$/.test(ytId)) {
+      return { error: 'تعذر استخراج كود فيديو يوتيوب — انسخ رابط الفيديو مباشرة ▶️' };
+    }
+    const startSec = parseStartSeconds(parsed.searchParams.get('t') || parsed.searchParams.get('start'));
+    return {
+      platform: 'youtube',
+      id: ytId,
+      url: `https://www.youtube.com/watch?v=${ytId}`,
+      title: customTitle || `فيديو يوتيوب (${ytId})`,
+      badge: '▶️ يوتيوب',
+      syncMode: 'full',
+      startSec,
+    };
+  }
+
+  // 2. Vimeo
+  if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+    const m = path.match(/\/(\d{6,12})/);
+    if (m) {
+      return {
+        platform: 'vimeo',
+        id: m[1],
+        url: `https://vimeo.com/${m[1]}`,
+        embedUrl: `https://player.vimeo.com/video/${m[1]}?dnt=1&title=0&byline=0`,
+        title: customTitle || `فيديو فيميو #${m[1]}`,
+        badge: '🎬 فيميو',
+        syncMode: 'full',
+      };
+    }
+  }
+
+  // 3. Dailymotion
+  if (host === 'dailymotion.com' || host === 'dai.ly' || host === 'geo.dailymotion.com') {
+    let dmId = parsed.searchParams.get('video') || '';
+    if (!dmId) {
+      const m = path.match(/(?:\/video\/|^\/)([A-Za-z0-9]+)/);
+      if (m) dmId = m[1];
+    }
+    if (dmId) {
+      return {
+        platform: 'dailymotion',
+        id: dmId,
+        url: `https://www.dailymotion.com/video/${dmId}`,
+        embedUrl: `https://geo.dailymotion.com/player.html?video=${encodeURIComponent(dmId)}`,
+        title: customTitle || `فيديو ديلي موشن (${dmId})`,
+        badge: '📺 ديلي موشن',
+        syncMode: 'embed',
+      };
+    }
+  }
+
+  // 4. Twitch (Live Channel or VOD)
+  if (host === 'twitch.tv' || host === 'm.twitch.tv') {
+    const parent = location.hostname || 'localhost';
+    const vodMatch = path.match(/^\/videos\/(\d+)/);
+    if (vodMatch) {
+      return {
+        platform: 'twitch',
+        id: `vod_${vodMatch[1]}`,
+        url: parsed.toString(),
+        embedUrl: `https://player.twitch.tv/?video=${vodMatch[1]}&parent=${encodeURIComponent(parent)}&autoplay=true`,
+        title: customTitle || `بث تويتش #${vodMatch[1]}`,
+        badge: '💜 تويتش',
+        syncMode: 'embed',
+      };
+    }
+    const chan = path.split('/').filter(Boolean)[0];
+    if (chan && !['directory', 'settings', 'downloads'].includes(chan)) {
+      return {
+        platform: 'twitch',
+        id: `ch_${chan}`,
+        url: parsed.toString(),
+        embedUrl: `https://player.twitch.tv/?channel=${encodeURIComponent(chan)}&parent=${encodeURIComponent(parent)}&autoplay=true`,
+        title: customTitle || `بث مباشر: ${chan}`,
+        badge: '💜 تويتش مباشر',
+        syncMode: 'embed',
+      };
+    }
+  }
+
+  // 5. SoundCloud
+  if (host === 'soundcloud.com' || host === 'm.soundcloud.com' || host === 'on.soundcloud.com') {
+    return {
+      platform: 'soundcloud',
+      id: parsed.toString(),
+      url: parsed.toString(),
+      embedUrl: `https://w.soundcloud.com/player/?url=${encodeURIComponent(parsed.toString())}&color=%23f06595&auto_play=true&visual=true`,
+      title: customTitle || 'مقطع ساوند كلاود 🎵',
+      badge: '🎵 ساوند كلاود',
+      syncMode: 'embed',
+    };
+  }
+
+  // 6. Spotify
+  if (host === 'open.spotify.com') {
+    const m = path.match(/^\/(?:intl-[a-z-]+\/)?(track|album|playlist|episode|show)\/([A-Za-z0-9]+)/i);
+    if (m) {
+      return {
+        platform: 'spotify',
+        id: `${m[1]}_${m[2]}`,
+        url: parsed.toString(),
+        embedUrl: `https://open.spotify.com/embed/${m[1]}/${m[2]}?utm_source=generator&theme=0`,
+        title: customTitle || 'موسيقى سبوتيفاي 🎧',
+        badge: '🎧 سبوتيفاي',
+        syncMode: 'embed',
+      };
+    }
+  }
+
+  // 7. HLS (.m3u8) Live or VOD stream
+  if (/\.m3u8(\?|$)/i.test(parsed.pathname + parsed.search)) {
+    return {
+      platform: 'hls',
+      id: parsed.toString(),
+      url: parsed.toString(),
+      title: customTitle || 'بث فيديو مباشر (HLS) 📡',
+      badge: '📡 بث HLS',
+      syncMode: 'full',
+    };
+  }
+
+  // 8. Direct Video (.mp4 / .webm / .ogg / .mov / .m4v)
+  if (/\.(mp4|webm|ogg|mov|m4v)(\?|$)/i.test(parsed.pathname)) {
+    const fname = decodeURIComponent(path.split('/').pop() || 'فيديو مباشر').replace(/\.[^.]+$/, '');
+    return {
+      platform: 'direct',
+      id: parsed.toString(),
+      url: parsed.toString(),
+      title: customTitle || fname.slice(0, 48) || 'فيديو مباشر 🎞️',
+      badge: '🎞️ فيديو مباشر',
+      syncMode: 'full',
+    };
+  }
+
+  return {
+    error: 'المنصة غير مدعومة مباشرة — الصق رابط يوتيوب، فيميو، ديلي موشن، تويتش، ساوند كلاود، سبوتيفاي، أو رابط MP4/M3U8 (أو استخدم «🖥️ بث تبويب»)!',
+  };
+}
+
+async function fetchMetadataTitle(item) {
+  if (!item || !item.url) return null;
+  if (!['youtube', 'vimeo', 'soundcloud'].includes(item.platform)) return null;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 3500);
+    const res = await fetch(`https://noembed.com/embed?url=${encodeURIComponent(item.url)}`, { signal: ctrl.signal });
+    clearTimeout(t);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data && typeof data.title === 'string' && data.title.trim()) {
+      return data.title.trim().slice(0, 80);
+    }
+  } catch {}
+  return null;
+}
+
+export function createCinemaRoom(ctx) {
+  // DOM refs
+  const urlForm = document.getElementById('cin-url-form');
+  const urlInput = document.getElementById('cin-url-input');
+  const btnPaste = document.getElementById('btn-cin-paste');
+  const btnAddQueue = document.getElementById('btn-cin-add-queue');
+  const localFileInput = document.getElementById('cin-local-file');
+  const btnScreenShare = document.getElementById('btn-cin-screen-share');
+
+  const stageBox = document.getElementById('cin-stage-box');
+  const emptyState = document.getElementById('cin-empty-state');
+  const ytMount = document.getElementById('cin-yt-mount');
+  const embedIframe = document.getElementById('cin-embed-iframe');
+  const htmlVideo = document.getElementById('cin-html-video');
+  const unlockBanner = document.getElementById('cin-unlock-banner');
+  const btnUnlock = document.getElementById('btn-cin-unlock');
+  const localBanner = document.getElementById('cin-local-banner');
+  const localBannerText = document.getElementById('cin-local-text');
+  const btnPickLocalInline = document.getElementById('btn-cin-pick-local-inline');
+  const videoReactions = document.getElementById('cin-video-reactions');
+  const stageBadge = document.getElementById('cin-stage-badge');
+
+  const elPlatformPill = document.getElementById('cin-platform-pill');
+  const elSyncPill = document.getElementById('cin-sync-pill');
+  const elTimeReadout = document.getElementById('cin-time-readout');
+  const elSrLive = document.getElementById('cin-sr-live');
+
+  const btnTogglePlay = document.getElementById('btn-cin-toggle-play');
+  const btnBack10 = document.getElementById('btn-cin-back10');
+  const btnFwd10 = document.getElementById('btn-cin-fwd10');
+  const btnSpeed = document.getElementById('btn-cin-speed');
+  const btnSyncNow = document.getElementById('btn-cin-sync-now');
+  const btnLights = document.getElementById('btn-cin-lights');
+  const btnFullscreen = document.getElementById('btn-cin-fullscreen');
+
+  const elQueueCount = document.getElementById('cin-queue-count');
+  const elQueueList = document.getElementById('cin-queue-list');
+  const btnNextQueue = document.getElementById('btn-cin-next-queue');
+  const btnClearQueue = document.getElementById('btn-cin-clear-queue');
+
+  // Engine State
+  let isOpen = false;
+  let activeEngine = 'none'; // 'none' | 'youtube' | 'vimeo' | 'embed' | 'html5' | 'local' | 'screen'
+  let currentItem = null;
+  let queue = [];
+  let speedIdx = 0;
+  let lightsOff = false;
+
+  // Players & Resources
+  let ytPlayer = null;
+  let ytReady = false;
+  let vimeoPlayer = null;
+  let hlsInstance = null;
+  let localObjectUrl = null;
+  let localFileName = '';
+
+  // Sync guards
+  let suppressEventsUntil = 0;
+  let lastDesiredPlay = false;
+  let lastDesiredTime = 0;
+  let lastDesiredRate = 1;
+  let heartbeatTimer = null;
+  let clockTimer = null;
+
+  // WebRTC Screen Share state
+  let screenStream = null;
+  let screenPc = null;
+  let screenRole = null; // 'sender' | 'viewer' | null
+  let pendingIce = [];
+
+  // ==================== Helpers ====================
+  function suppressSync(ms = 950) {
+    suppressEventsUntil = Math.max(suppressEventsUntil, performance.now() + ms);
+  }
+
+  function isSuppressed() {
+    return performance.now() < suppressEventsUntil;
+  }
+
+  function announce(msg) {
+    if (!elSrLive) return;
+    elSrLive.textContent = msg;
+    setTimeout(() => {
+      if (elSrLive.textContent === msg) elSrLive.textContent = '';
+    }, 1500);
+  }
+
+  function setStatusPills(platformLabel, syncLabel) {
+    if (platformLabel) elPlatformPill.textContent = platformLabel;
+    if (syncLabel) elSyncPill.textContent = syncLabel;
+  }
+
+  function showStageBadge(text) {
+    if (!text) {
+      stageBadge.classList.add('hidden');
+      return;
+    }
+    stageBadge.textContent = text;
+    stageBadge.classList.remove('hidden');
+  }
+
+  function showOnlySlot(slotName) {
+    emptyState.classList.toggle('hidden', slotName !== 'empty');
+    ytMount.classList.toggle('hidden', slotName !== 'youtube');
+    embedIframe.classList.toggle('hidden', slotName !== 'embed');
+    htmlVideo.classList.toggle('hidden', slotName !== 'html5');
+    if (slotName !== 'html5' && slotName !== 'youtube') {
+      unlockBanner.classList.add('hidden');
+    }
+  }
+
+  function updateControlsEnabled() {
+    const canControl = activeEngine === 'youtube' || activeEngine === 'vimeo' || activeEngine === 'html5' || activeEngine === 'local';
+    btnTogglePlay.disabled = !canControl;
+    btnBack10.disabled = !canControl;
+    btnFwd10.disabled = !canControl;
+    btnSpeed.disabled = !canControl;
+    btnSyncNow.disabled = !canControl;
+  }
+
+  // ==================== Floating Cinema Reactions Over Video ====================
+  function spawnCinemaReaction(emoji, isRemote = false) {
+    sfx.react();
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      showToast(`${emoji} ${isRemote ? ctx.getPartner().name : ctx.getMe().name}`);
+      return;
+    }
+    const count = 3;
+    for (let i = 0; i < count; i++) {
+      const el = document.createElement('span');
+      el.className = 'cin-float-emoji';
+      el.textContent = emoji;
+      const leftPct = 14 + Math.random() * 72;
+      const drift = (Math.random() - 0.5) * 85;
+      el.style.left = `${leftPct}%`;
+      el.style.setProperty('--drift-x', `${drift.toFixed(0)}px`);
+      el.style.animationDelay = `${i * 0.12}s`;
+      videoReactions.appendChild(el);
+      setTimeout(() => el.remove(), 2750);
+    }
+  }
+
+  // ==================== Player Cleanup ====================
+  function teardownPlayers(keepScreen = false) {
+    unlockBanner.classList.add('hidden');
+    localBanner.classList.add('hidden');
+
+    if (hlsInstance) {
+      try { hlsInstance.destroy(); } catch {}
+      hlsInstance = null;
+    }
+
+    if (vimeoPlayer) {
+      try { vimeoPlayer.destroy(); } catch {}
+      vimeoPlayer = null;
+    }
+
+    if (ytPlayer) {
+      try { ytPlayer.destroy(); } catch {}
+      ytPlayer = null;
+      ytReady = false;
+    }
+    ytMount.innerHTML = '';
+
+    embedIframe.src = 'about:blank';
+
+    if (!keepScreen) {
+      stopScreenShare(false);
+    }
+
+    htmlVideo.pause();
+    htmlVideo.srcObject = null;
+    htmlVideo.removeAttribute('src');
+    htmlVideo.load();
+    htmlVideo.muted = false;
+
+    if (localObjectUrl) {
+      URL.revokeObjectURL(localObjectUrl);
+      localObjectUrl = null;
+    }
+
+    activeEngine = 'none';
+    updateControlsEnabled();
+  }
+
+  // ==================== Unified Player Read / Write ====================
+  async function getCurrentTimeSec() {
+    try {
+      if (activeEngine === 'youtube' && ytPlayer && ytReady && typeof ytPlayer.getCurrentTime === 'function') {
+        return Number(ytPlayer.getCurrentTime()) || 0;
+      }
+      if (activeEngine === 'vimeo' && vimeoPlayer) {
+        return Number(await vimeoPlayer.getCurrentTime()) || 0;
+      }
+      if (activeEngine === 'html5' || activeEngine === 'local') {
+        return Number(htmlVideo.currentTime) || 0;
+      }
+    } catch {}
+    return 0;
+  }
+
+  async function getIsPlaying() {
+    try {
+      if (activeEngine === 'youtube' && ytPlayer && ytReady && typeof ytPlayer.getPlayerState === 'function') {
+        return ytPlayer.getPlayerState() === 1;
+      }
+      if (activeEngine === 'vimeo' && vimeoPlayer) {
+        return !(await vimeoPlayer.getPaused());
+      }
+      if (activeEngine === 'html5' || activeEngine === 'local') {
+        return !htmlVideo.paused && !htmlVideo.ended;
+      }
+    } catch {}
+    return false;
+  }
+
+  async function applyPlaybackState(shouldPlay, targetTime = null, rate = null, forceSeek = false) {
+    suppressSync(1000);
+    lastDesiredPlay = Boolean(shouldPlay);
+    if (typeof targetTime === 'number' && !Number.isNaN(targetTime)) lastDesiredTime = Math.max(0, targetTime);
+    if (typeof rate === 'number' && rate > 0) lastDesiredRate = rate;
+
+    if (activeEngine === 'youtube' && ytPlayer && ytReady) {
+      try {
+        if (rate && typeof ytPlayer.setPlaybackRate === 'function') {
+          ytPlayer.setPlaybackRate(rate);
+        }
+        if (typeof targetTime === 'number') {
+          const cur = Number(ytPlayer.getCurrentTime()) || 0;
+          if (forceSeek || Math.abs(cur - targetTime) > DRIFT_TOLERANCE_SEC) {
+            ytPlayer.seekTo(Math.max(0, targetTime), true);
+          }
+        }
+        if (shouldPlay) ytPlayer.playVideo();
+        else ytPlayer.pauseVideo();
+      } catch {}
+      setStatusPills(null, shouldPlay ? '▶️ متزامن (يعمل)' : '⏸️ متوقف');
+      return;
+    }
+
+    if (activeEngine === 'vimeo' && vimeoPlayer) {
+      try {
+        if (rate) await vimeoPlayer.setPlaybackRate(rate).catch(() => {});
+        if (typeof targetTime === 'number') {
+          const cur = Number(await vimeoPlayer.getCurrentTime()) || 0;
+          if (forceSeek || Math.abs(cur - targetTime) > DRIFT_TOLERANCE_SEC) {
+            await vimeoPlayer.setCurrentTime(Math.max(0, targetTime));
+          }
+        }
+        if (shouldPlay) {
+          await vimeoPlayer.play().catch(() => {
+            unlockBanner.classList.remove('hidden');
+          });
+        } else {
+          await vimeoPlayer.pause();
+        }
+      } catch {}
+      setStatusPills(null, shouldPlay ? '▶️ متزامن (يعمل)' : '⏸️ متوقف');
+      return;
+    }
+
+    if (activeEngine === 'html5' || activeEngine === 'local') {
+      if (rate) htmlVideo.playbackRate = rate;
+      if (typeof targetTime === 'number' && htmlVideo.readyState >= 1) {
+        if (forceSeek || Math.abs(htmlVideo.currentTime - targetTime) > DRIFT_TOLERANCE_SEC) {
+          htmlVideo.currentTime = Math.max(0, targetTime);
+        }
+      }
+      if (shouldPlay) {
+        htmlVideo.play().then(() => {
+          unlockBanner.classList.add('hidden');
+        }).catch(() => {
+          // Mobile browser blocked unmuted remote autoplay — show 1-tap unlock!
+          unlockBanner.classList.remove('hidden');
+        });
+      } else {
+        htmlVideo.pause();
+        unlockBanner.classList.add('hidden');
+      }
+      setStatusPills(null, shouldPlay ? '▶️ متزامن (يعمل)' : '⏸️ متوقف');
+    }
+  }
+
+  function broadcastControl(action, time, playing, rate = SPEEDS[speedIdx]) {
+    lastDesiredPlay = playing;
+    lastDesiredTime = time;
+    lastDesiredRate = rate;
+    setStatusPills(null, playing ? '▶️ متزامن (يعمل)' : '⏸️ متوقف');
+    ctx.send({
+      type: 'cin_ctrl',
+      action,
+      time: Math.round(time * 100) / 100,
+      playing,
+      rate,
+      sentAt: Date.now(),
+    });
+  }
+
+  // ==================== Load Media Item Across Platforms ====================
+  async function loadMediaItem(item, broadcast = true, autoplay = true) {
+    if (!item || !item.platform) return;
+    teardownPlayers(false);
+    currentItem = { ...item };
+    speedIdx = 0;
+    btnSpeed.textContent = '⚡ 1×';
+    lastDesiredPlay = autoplay;
+    lastDesiredTime = item.startSec || 0;
+    lastDesiredRate = 1;
+
+    setStatusPills(item.badge || '🎬 سينما', autoplay ? '🔄 جاري التحميل...' : '⏸️ جاهز');
+    showStageBadge(`${item.badge || '🎬'} ${item.title || ''}`);
+    renderQueue();
+
+    if (broadcast) {
+      ctx.send({ type: 'cin_load', item: currentItem, autoplay });
+    }
+
+    // Fetch pretty title asynchronously if generic
+    if (['youtube', 'vimeo', 'soundcloud'].includes(item.platform) && item.title.includes('(')) {
+      fetchMetadataTitle(item).then((niceTitle) => {
+        if (niceTitle && currentItem && currentItem.id === item.id) {
+          currentItem.title = niceTitle;
+          showStageBadge(`${currentItem.badge} ${niceTitle}`);
+          renderQueue();
+        }
+      });
+    }
+
+    // 1. YouTube Official IFrame API
+    if (item.platform === 'youtube') {
+      activeEngine = 'youtube';
+      showOnlySlot('youtube');
+      updateControlsEnabled();
+      ytMount.innerHTML = '<div id="cin-yt-inner"></div>';
+
+      try {
+        await loadYouTubeAPI();
+        if (!currentItem || currentItem.id !== item.id) return;
+        suppressSync(1400);
+        ytPlayer = new window.YT.Player('cin-yt-inner', {
+          width: '100%',
+          height: '100%',
+          videoId: item.id,
+          playerVars: {
+            autoplay: autoplay ? 1 : 0,
+            rel: 0,
+            modestbranding: 1,
+            playsinline: 1,
+            start: Math.floor(item.startSec || 0),
+          },
+          events: {
+            onReady: () => {
+              ytReady = true;
+              setStatusPills(item.badge, autoplay ? '▶️ متزامن (يوتيوب)' : '⏸️ جاهز');
+              if (autoplay) {
+                suppressSync(1000);
+                ytPlayer.playVideo();
+              }
+            },
+            onStateChange: (ev) => {
+              if (!ytReady) return;
+              const st = ev.data;
+              if (st === 0) {
+                // Video ended -> auto-advance queue (Host drives!)
+                if (ctx.getMyRole() === 'host' || ctx.isDemo()) {
+                  playNextInQueue(true);
+                }
+                return;
+              }
+              if (isSuppressed()) return;
+              const t = Number(ytPlayer.getCurrentTime()) || 0;
+              if (st === 1) {
+                broadcastControl('play', t, true);
+              } else if (st === 2) {
+                broadcastControl('pause', t, false);
+              }
+            },
+            onPlaybackRateChange: (ev) => {
+              if (isSuppressed()) return;
+              const t = Number(ytPlayer.getCurrentTime()) || 0;
+              broadcastControl('rate', t, ytPlayer.getPlayerState() === 1, ev.data);
+            },
+          },
+        });
+      } catch {
+        // Fallback plain YouTube embed if iframe_api blocked
+        activeEngine = 'embed';
+        showOnlySlot('embed');
+        updateControlsEnabled();
+        embedIframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(item.id)}?autoplay=${autoplay ? 1 : 0}&rel=0&playsinline=1`;
+        setStatusPills(item.badge, '🎬 وضع التضمين');
+      }
+      return;
+    }
+
+    // 2. Vimeo Official Player API
+    if (item.platform === 'vimeo') {
+      activeEngine = 'vimeo';
+      showOnlySlot('embed');
+      updateControlsEnabled();
+      embedIframe.src = item.embedUrl;
+
+      try {
+        await loadVimeoAPI();
+        if (!currentItem || currentItem.id !== item.id) return;
+        vimeoPlayer = new window.Vimeo.Player(embedIframe);
+        vimeoPlayer.on('play', async () => {
+          if (isSuppressed()) return;
+          const t = await getCurrentTimeSec();
+          broadcastControl('play', t, true);
+        });
+        vimeoPlayer.on('pause', async () => {
+          if (isSuppressed()) return;
+          const t = await getCurrentTimeSec();
+          broadcastControl('pause', t, false);
+        });
+        vimeoPlayer.on('seeked', async (d) => {
+          if (isSuppressed()) return;
+          const playing = await getIsPlaying();
+          broadcastControl('seek', d.seconds || 0, playing);
+        });
+        vimeoPlayer.on('ended', () => {
+          if (ctx.getMyRole() === 'host' || ctx.isDemo()) playNextInQueue(true);
+        });
+        setStatusPills(item.badge, '▶️ فيميو متزامن');
+        if (autoplay) {
+          suppressSync(1000);
+          vimeoPlayer.play().catch(() => unlockBanner.classList.remove('hidden'));
+        }
+      } catch {
+        activeEngine = 'embed';
+        updateControlsEnabled();
+        setStatusPills(item.badge, '🎬 فيميو');
+      }
+      return;
+    }
+
+    // 3. Generic Embed (Dailymotion, Twitch, SoundCloud, Spotify)
+    if (item.syncMode === 'embed' && item.embedUrl) {
+      activeEngine = 'embed';
+      showOnlySlot('embed');
+      updateControlsEnabled();
+      embedIframe.src = item.embedUrl;
+      setStatusPills(item.badge, '🎬 عرض مشترك');
+      return;
+    }
+
+    // 4. Direct Video MP4 / WebM or HLS (.m3u8)
+    if (item.platform === 'direct' || item.platform === 'hls') {
+      activeEngine = 'html5';
+      showOnlySlot('html5');
+      updateControlsEnabled();
+      suppressSync(1200);
+
+      if (item.platform === 'hls' && !htmlVideo.canPlayType('application/vnd.apple.mpegurl')) {
+        try {
+          await loadHlsLib();
+          if (window.Hls && window.Hls.isSupported()) {
+            hlsInstance = new window.Hls();
+            hlsInstance.loadSource(item.url);
+            hlsInstance.attachMedia(htmlVideo);
+          } else {
+            htmlVideo.src = item.url;
+          }
+        } catch {
+          htmlVideo.src = item.url;
+        }
+      } else {
+        htmlVideo.src = item.url;
+      }
+
+      setStatusPills(item.badge, autoplay ? '▶️ متزامن (HD)' : '⏸️ جاهز');
+      if (autoplay) {
+        htmlVideo.play().then(() => {
+          unlockBanner.classList.add('hidden');
+        }).catch(() => {
+          unlockBanner.classList.remove('hidden');
+        });
+      }
+    }
+  }
+
+  // ==================== Local Synced Movie File (Zero 4G Upload!) ====================
+  function attachLocalVideoFile(file, notifyPartner = true) {
+    if (!file) return;
+    teardownPlayers(false);
+    localFileName = file.name;
+    localObjectUrl = URL.createObjectURL(file);
+    activeEngine = 'local';
+    currentItem = {
+      platform: 'local',
+      id: `local_${file.name}`,
+      title: file.name,
+      badge: '📁 فيلم محلي',
+      syncMode: 'full',
+    };
+    showOnlySlot('html5');
+    updateControlsEnabled();
+    suppressSync(1000);
+    htmlVideo.src = localObjectUrl;
+    setStatusPills('📁 فيلم محلي متزامن', '✅ جاهز للتشغيل');
+    showStageBadge(`📁 ${file.name}`);
+    localBanner.classList.add('hidden');
+    showToast(`📁 تم تجهيز «${file.name}» للمشاهدة المتزامنة بدون استهلاك 4G!`);
+
+    if (notifyPartner) {
+      ctx.send({ type: 'cin_local_ready', name: file.name });
+    }
+  }
+
+  // ==================== PC Tab / Screen Share WebRTC Cinema ====================
+  function cleanupScreenPc() {
+    if (screenPc) {
+      try { screenPc.close(); } catch {}
+      screenPc = null;
+    }
+    pendingIce = [];
+  }
+
+  function stopScreenShare(notify = true) {
+    if (screenStream) {
+      screenStream.getTracks().forEach((t) => t.stop());
+      screenStream = null;
+    }
+    cleanupScreenPc();
+    const wasActive = screenRole !== null;
+    screenRole = null;
+    btnScreenShare.classList.remove('is-live');
+    btnScreenShare.textContent = '🖥️ بث تبويب (نتفلكس/شاهد)';
+    if (wasActive && activeEngine === 'screen') {
+      htmlVideo.srcObject = null;
+      activeEngine = 'none';
+      showOnlySlot('empty');
+      showStageBadge('');
+      setStatusPills('🎬 جاهز للعرض', '✨ متزامنان');
+      updateControlsEnabled();
+    }
+    if (notify && wasActive) {
+      ctx.send({ type: 'cin_screen_stop' });
+    }
+  }
+
+  async function startScreenShare() {
+    if (screenRole === 'sender') {
+      stopScreenShare(true);
+      showToast('⏹️ تم إيقاف بث الشاشة');
+      return;
+    }
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+      showToast('📱 بث التبويب يعمل من متصفح الكمبيوتر (Chrome/Edge) لتبث نتفلكس أو شاهد لهاتفها — على الهاتف استخدم يوتيوب أو روابط الفيديو أو الملف المحلي! 🎬');
+      return;
+    }
+    if (!ctx.isPartnerPresent() && !ctx.isDemo()) {
+      showToast('💡 أرسل رابط الغرفة لشريكك أولاً لتبث له الشاشة مباشرة!');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 24, max: 30 } },
+        audio: true,
+      });
+
+      teardownPlayers(false);
+      screenStream = stream;
+      screenRole = 'sender';
+      activeEngine = 'screen';
+      currentItem = { platform: 'screen', id: 'screen_live', title: 'بث شاشة مباشر 🖥️', badge: '🖥️ بث مباشر', syncMode: 'stream' };
+
+      showOnlySlot('html5');
+      updateControlsEnabled();
+      htmlVideo.srcObject = stream;
+      htmlVideo.muted = true; // Mute local preview to prevent echo!
+      htmlVideo.play().catch(() => {});
+
+      btnScreenShare.classList.add('is-live');
+      btnScreenShare.textContent = '⏹️ إيقاف البث';
+      setStatusPills('🖥️ بث مباشر', '🔴 تبث الآن لشريكك');
+      showStageBadge('🖥️ بث تبويب مباشر (مع الصوت)');
+      sfx.match();
+
+      const videoTrack = stream.getVideoTracks()[0];
+      if (videoTrack) {
+        videoTrack.addEventListener('ended', () => stopScreenShare(true));
+      }
+
+      if (ctx.isDemo()) {
+        showToast('🖥️ معاينة بث الشاشة شغّالة! في الغرفة الأونلاين ستشاهدها Meriem مباشرة على هاتفها.');
+        return;
+      }
+
+      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      screenPc = pc;
+      stream.getTracks().forEach((tr) => pc.addTrack(tr, stream));
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate) ctx.send({ type: 'cin_rtc_ice', candidate: ev.candidate });
+      };
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      ctx.send({ type: 'cin_rtc_offer', sdp: offer });
+    } catch (err) {
+      if (err && err.name !== 'NotAllowedError') {
+        showToast('⚠️ تعذر بدء بث الشاشة، تأكد من اختيار تبويب وتفعيل «مشاركة الصوت».');
+      }
+    }
+  }
+
+  async function handleIncomingScreenOffer(sdp) {
+    teardownPlayers(false);
+    screenRole = 'viewer';
+    activeEngine = 'screen';
+    currentItem = { platform: 'screen', id: 'screen_live', title: 'بث الشريك المباشر 🖥️', badge: '🖥️ بث الشريك', syncMode: 'stream' };
+    showOnlySlot('html5');
+    updateControlsEnabled();
+    setStatusPills('🖥️ بث مباشر', `🔴 من ${ctx.getPartner().name}`);
+    showStageBadge(`🖥️ بث مباشر من ${ctx.getPartner().name}`);
+
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    screenPc = pc;
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) ctx.send({ type: 'cin_rtc_ice', candidate: ev.candidate });
+    };
+    pc.ontrack = (ev) => {
+      const [remoteStream] = ev.streams;
+      if (remoteStream) {
+        htmlVideo.srcObject = remoteStream;
+        htmlVideo.muted = false;
+        htmlVideo.play().then(() => {
+          unlockBanner.classList.add('hidden');
+        }).catch(() => {
+          unlockBanner.classList.remove('hidden');
+        });
+      }
+    };
+
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      for (const c of pendingIce.splice(0)) {
+        await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+      }
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      ctx.send({ type: 'cin_rtc_answer', sdp: answer });
+      showToast(`🖥️ ${ctx.getPartner().name} بدأ بثاً مباشراً في السينما!`);
+    } catch {
+      showToast('⚠️ تعذر استقبال بث الشاشة — قد تمنع شبكة 4G الاتصال المباشر، جرّبا روابط يوتيوب أو الفيديو المباشر.');
+    }
+  }
+
+  // ==================== Shared Watch Queue (Playlist) ====================
+  function broadcastQueue() {
+    ctx.send({ type: 'cin_queue', queue });
+  }
+
+  function renderQueue() {
+    elQueueCount.textContent = String(queue.length);
+    if (queue.length === 0) {
+      elQueueList.innerHTML = '<p class="cin-queue-empty">القائمة فارغة حالياً — الصق أي رابط واضغط «➕ للقائمة» لبناء قائمة سهرتكما! 🍿</p>';
+      return;
+    }
+
+    elQueueList.innerHTML = '';
+    queue.forEach((entry, idx) => {
+      const row = document.createElement('div');
+      const isCur = currentItem && currentItem.id === entry.id && currentItem.platform === entry.platform;
+      row.className = `cin-queue-item${isCur ? ' is-current' : ''}`;
+
+      const meta = document.createElement('div');
+      meta.className = 'cin-queue-meta';
+      const titleEl = document.createElement('span');
+      titleEl.className = 'cin-queue-title';
+      titleEl.textContent = `${idx + 1}. ${entry.title}`;
+      const subEl = document.createElement('span');
+      subEl.className = 'cin-queue-sub';
+      subEl.textContent = `${entry.badge} • أضافه ${entry.addedBy}`;
+      meta.append(titleEl, subEl);
+
+      const actions = document.createElement('div');
+      actions.className = 'cin-queue-item-actions';
+
+      const playBtn = document.createElement('button');
+      playBtn.type = 'button';
+      playBtn.className = 'btn btn-primary btn-sm';
+      playBtn.textContent = '▶️';
+      playBtn.title = 'تشغيل الآن';
+      playBtn.setAttribute('aria-label', `تشغيل ${entry.title}`);
+      playBtn.addEventListener('click', () => {
+        sfx.pop();
+        loadMediaItem(entry, true, true);
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn btn-soft btn-sm';
+      delBtn.textContent = '✕';
+      delBtn.title = 'حذف من القائمة';
+      delBtn.setAttribute('aria-label', `حذف ${entry.title}`);
+      delBtn.addEventListener('click', () => {
+        sfx.soft();
+        queue = queue.filter((q) => q.qid !== entry.qid);
+        renderQueue();
+        broadcastQueue();
+      });
+
+      actions.append(playBtn, delBtn);
+      row.append(meta, actions);
+      elQueueList.appendChild(row);
+    });
+  }
+
+  function addItemToQueue(item) {
+    const qEntry = {
+      ...item,
+      qid: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      addedBy: ctx.getMe().name || 'أنت',
+    };
+    queue.push(qEntry);
+    renderQueue();
+    broadcastQueue();
+    sfx.pop();
+    showToast(`➕ أُضيف «${qEntry.title}» إلى قائمة السهرة!`);
+
+    // Async title enrichment
+    fetchMetadataTitle(qEntry).then((niceTitle) => {
+      if (niceTitle) {
+        const found = queue.find((x) => x.qid === qEntry.qid);
+        if (found) {
+          found.title = niceTitle;
+          renderQueue();
+          broadcastQueue();
+        }
+      }
+    });
+
+    if (!currentItem) {
+      loadMediaItem(qEntry, true, true);
+    }
+  }
+
+  function playNextInQueue(broadcast = true) {
+    if (queue.length === 0) return;
+    let nextIdx = 0;
+    if (currentItem) {
+      const curIdx = queue.findIndex((q) => q.id === currentItem.id && q.platform === currentItem.platform);
+      if (curIdx >= 0) nextIdx = curIdx + 1;
+    }
+    if (nextIdx >= queue.length) {
+      showToast('🍿 انتهت قائمة السهرة! أضيفا فيديوهات جديدة للمتابعة.');
+      return;
+    }
+    const nextItem = queue[nextIdx];
+    showToast(`⏭️ جاري تشغيل التالي: ${nextItem.title}`);
+    loadMediaItem(nextItem, broadcast, true);
+  }
+
+  // ==================== HTML5 Video Native Event Hooks ====================
+  htmlVideo.addEventListener('play', () => {
+    if (activeEngine !== 'html5' && activeEngine !== 'local') return;
+    unlockBanner.classList.add('hidden');
+    if (isSuppressed()) return;
+    broadcastControl('play', htmlVideo.currentTime || 0, true, htmlVideo.playbackRate || 1);
+  });
+
+  htmlVideo.addEventListener('pause', () => {
+    if (activeEngine !== 'html5' && activeEngine !== 'local') return;
+    if (htmlVideo.ended || isSuppressed()) return;
+    broadcastControl('pause', htmlVideo.currentTime || 0, false, htmlVideo.playbackRate || 1);
+  });
+
+  htmlVideo.addEventListener('seeked', () => {
+    if (activeEngine !== 'html5' && activeEngine !== 'local') return;
+    if (isSuppressed()) return;
+    broadcastControl('seek', htmlVideo.currentTime || 0, !htmlVideo.paused, htmlVideo.playbackRate || 1);
+  });
+
+  htmlVideo.addEventListener('ratechange', () => {
+    if (activeEngine !== 'html5' && activeEngine !== 'local') return;
+    if (isSuppressed()) return;
+    broadcastControl('rate', htmlVideo.currentTime || 0, !htmlVideo.paused, htmlVideo.playbackRate || 1);
+  });
+
+  htmlVideo.addEventListener('ended', () => {
+    if (activeEngine === 'html5' && (ctx.getMyRole() === 'host' || ctx.isDemo())) {
+      playNextInQueue(true);
+    }
+  });
+
+  // ==================== UI Controls Wiring ====================
+  urlForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const res = parseMediaUrl(urlInput.value);
+    if (res.error) {
+      showToast(res.error);
+      return;
+    }
+    sfx.pop();
+    urlInput.value = '';
+    loadMediaItem(res, true, true);
+  });
+
+  btnAddQueue.addEventListener('click', () => {
+    const res = parseMediaUrl(urlInput.value);
+    if (res.error) {
+      showToast(res.error);
+      return;
+    }
+    urlInput.value = '';
+    addItemToQueue(res);
+  });
+
+  btnPaste.addEventListener('click', async () => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip && clip.trim()) {
+        urlInput.value = clip.trim();
+        urlInput.focus();
+        sfx.pop();
+        showToast('📋 تم لصق الرابط! اضغط «▶️ شغّل الآن» أو «➕ للقائمة»');
+      } else {
+        showToast('الحافظة فارغة — انسخ رابط فيديو أولاً 📋');
+      }
+    } catch {
+      urlInput.focus();
+      showToast('اضغط مطوّلاً داخل خانة الرابط واختر «لصق» 📋');
+    }
+  });
+
+  document.querySelectorAll('[data-cin-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const url = btn.dataset.cinPreset;
+      const title = btn.dataset.cinTitle || '';
+      const res = parseMediaUrl(url, title);
+      if (res.error) {
+        showToast(res.error);
+        return;
+      }
+      sfx.pop();
+      loadMediaItem(res, true, true);
+    });
+  });
+
+  localFileInput.addEventListener('change', () => {
+    const file = localFileInput.files && localFileInput.files[0];
+    if (file) attachLocalVideoFile(file, true);
+    localFileInput.value = '';
+  });
+
+  btnPickLocalInline.addEventListener('click', () => localFileInput.click());
+  btnScreenShare.addEventListener('click', startScreenShare);
+
+  btnUnlock.addEventListener('click', () => {
+    unlockBanner.classList.add('hidden');
+    if (activeEngine === 'screen') {
+      htmlVideo.muted = false;
+      htmlVideo.play().catch(() => {});
+      return;
+    }
+    applyPlaybackState(true, lastDesiredTime, lastDesiredRate, true);
+    ctx.send({ type: 'cin_req_sync' });
+  });
+
+  btnTogglePlay.addEventListener('click', async () => {
+    sfx.pop();
+    const playing = await getIsPlaying();
+    const t = await getCurrentTimeSec();
+    const nextPlay = !playing;
+    await applyPlaybackState(nextPlay, t, SPEEDS[speedIdx], false);
+    broadcastControl(nextPlay ? 'play' : 'pause', t, nextPlay);
+  });
+
+  btnBack10.addEventListener('click', async () => {
+    sfx.pop();
+    const t = Math.max(0, (await getCurrentTimeSec()) - 10);
+    const playing = await getIsPlaying();
+    await applyPlaybackState(playing, t, SPEEDS[speedIdx], true);
+    broadcastControl('seek', t, playing);
+  });
+
+  btnFwd10.addEventListener('click', async () => {
+    sfx.pop();
+    const t = (await getCurrentTimeSec()) + 10;
+    const playing = await getIsPlaying();
+    await applyPlaybackState(playing, t, SPEEDS[speedIdx], true);
+    broadcastControl('seek', t, playing);
+  });
+
+  btnSpeed.addEventListener('click', async () => {
+    sfx.pop();
+    speedIdx = (speedIdx + 1) % SPEEDS.length;
+    const rate = SPEEDS[speedIdx];
+    btnSpeed.textContent = `⚡ ${rate}×`;
+    const t = await getCurrentTimeSec();
+    const playing = await getIsPlaying();
+    await applyPlaybackState(playing, t, rate, false);
+    broadcastControl('rate', t, playing, rate);
+  });
+
+  btnSyncNow.addEventListener('click', async () => {
+    sfx.pop();
+    const t = await getCurrentTimeSec();
+    const playing = await getIsPlaying();
+    broadcastControl('seek', t, playing, SPEEDS[speedIdx]);
+    showToast(`🔄 تمت مزامنة التوقيت عند ${formatClock(t)}!`);
+  });
+
+  btnLights.addEventListener('click', () => {
+    sfx.pop();
+    lightsOff = !lightsOff;
+    document.body.classList.toggle('cinema-lights-off', lightsOff);
+    btnLights.textContent = lightsOff ? '☀️ تشغيل الإضاءة' : '🌙 إضاءة السينما';
+    announce(lightsOff ? 'تم تفعيل وضع إضاءة السينما المظلم' : 'تم إيقاف وضع إضاءة السينما');
+  });
+
+  btnFullscreen.addEventListener('click', () => {
+    sfx.pop();
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else if (stageBox.requestFullscreen) {
+      stageBox.requestFullscreen().catch(() => {
+        showToast('اضغط زر ملء الشاشة داخل الفيديو للتكبير ⛶');
+      });
+    } else if (htmlVideo.webkitEnterFullscreen && (activeEngine === 'html5' || activeEngine === 'local')) {
+      htmlVideo.webkitEnterFullscreen();
+    }
+  });
+
+  document.querySelectorAll('[data-cin-react]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const emoji = btn.dataset.cinReact;
+      spawnCinemaReaction(emoji, false);
+      ctx.send({ type: 'cin_react', emoji });
+      if (ctx.isDemo() && Math.random() < 0.6) {
+        setTimeout(() => spawnCinemaReaction(emoji, true), 650);
+      }
+    });
+  });
+
+  btnNextQueue.addEventListener('click', () => {
+    sfx.pop();
+    playNextInQueue(true);
+  });
+
+  btnClearQueue.addEventListener('click', () => {
+    if (queue.length === 0) return;
+    sfx.soft();
+    queue = [];
+    renderQueue();
+    broadcastQueue();
+    showToast('🗑️ تم تفريغ قائمة السهرة');
+  });
+
+  // ==================== Heartbeat & Live Clock Timers ====================
+  function startTimers() {
+    stopTimers();
+    clockTimer = setInterval(async () => {
+      if (!isOpen) return;
+      const t = await getCurrentTimeSec();
+      elTimeReadout.textContent = formatClock(t);
+    }, 500);
+
+    heartbeatTimer = setInterval(async () => {
+      if (!isOpen || !currentItem || ctx.isDemo() || !ctx.isPartnerPresent()) return;
+      if (ctx.getMyRole() !== 'host') return;
+      if (!['youtube', 'vimeo', 'html5', 'local'].includes(activeEngine)) return;
+      const playing = await getIsPlaying();
+      const t = await getCurrentTimeSec();
+      ctx.send({
+        type: 'cin_hb',
+        itemId: currentItem.id,
+        time: Math.round(t * 100) / 100,
+        playing,
+        rate: SPEEDS[speedIdx],
+      });
+    }, 3600);
+  }
+
+  function stopTimers() {
+    if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
+    if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+  }
+
+  // ==================== Public Controller API ====================
+  return {
+    open() {
+      isOpen = true;
+      updateControlsEnabled();
+      renderQueue();
+      startTimers();
+      if (!currentItem) {
+        showOnlySlot('empty');
+        setStatusPills('🎬 جاهز للعرض', '✨ متزامنان');
+        showStageBadge('');
+      }
+      if (!ctx.isDemo() && ctx.isPartnerPresent() && ctx.getMyRole() === 'guest') {
+        ctx.send({ type: 'cin_hello' });
+      }
+    },
+
+    close() {
+      isOpen = false;
+      stopTimers();
+      if (lightsOff) {
+        lightsOff = false;
+        document.body.classList.remove('cinema-lights-off');
+        btnLights.textContent = '🌙 إضاءة السينما';
+      }
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+      teardownPlayers(false);
+      currentItem = null;
+    },
+
+    async onMessage(msg) {
+      if (!msg || !msg.type) return;
+
+      if (msg.type === 'cin_hello') {
+        if (queue.length > 0) broadcastQueue();
+        if (currentItem && currentItem.platform !== 'screen' && currentItem.platform !== 'local') {
+          const t = await getCurrentTimeSec();
+          const playing = await getIsPlaying();
+          ctx.send({ type: 'cin_load', item: { ...currentItem, startSec: Math.floor(t) }, autoplay: playing });
+        }
+        return;
+      }
+
+      if (msg.type === 'cin_load' && msg.item) {
+        showToast(`🍿 ${ctx.getPartner().name} شغّل: ${msg.item.title || 'فيديو جديد'}`);
+        loadMediaItem(msg.item, false, msg.autoplay !== false);
+        return;
+      }
+
+      if (msg.type === 'cin_ctrl') {
+        const targetRate = Number(msg.rate) || 1;
+        const rIdx = SPEEDS.indexOf(targetRate);
+        if (rIdx >= 0) {
+          speedIdx = rIdx;
+          btnSpeed.textContent = `⚡ ${targetRate}×`;
+        }
+        const netLagSec = msg.playing && msg.sentAt ? Math.min(1.5, Math.max(0, (Date.now() - msg.sentAt) / 1000)) : 0;
+        const targetTime = (Number(msg.time) || 0) + netLagSec;
+        const forceSeek = msg.action === 'seek';
+        await applyPlaybackState(Boolean(msg.playing), targetTime, targetRate, forceSeek);
+        if (msg.action === 'seek') {
+          showToast(`🔄 ${ctx.getPartner().name} ضبط الوقت عند ${formatClock(targetTime)}`);
+        }
+        return;
+      }
+
+      if (msg.type === 'cin_hb') {
+        if (!currentItem || currentItem.id !== msg.itemId) return;
+        const localPlaying = await getIsPlaying();
+        const localTime = await getCurrentTimeSec();
+        const drift = Math.abs(localTime - (Number(msg.time) || 0));
+        if (localPlaying !== Boolean(msg.playing) || drift > DRIFT_TOLERANCE_SEC) {
+          await applyPlaybackState(Boolean(msg.playing), Number(msg.time) || 0, Number(msg.rate) || 1, drift > DRIFT_TOLERANCE_SEC);
+        }
+        return;
+      }
+
+      if (msg.type === 'cin_req_sync') {
+        if (!currentItem) return;
+        const t = await getCurrentTimeSec();
+        const playing = await getIsPlaying();
+        ctx.send({
+          type: 'cin_ctrl',
+          action: 'seek',
+          time: Math.round(t * 100) / 100,
+          playing,
+          rate: SPEEDS[speedIdx],
+          sentAt: Date.now(),
+        });
+        return;
+      }
+
+      if (msg.type === 'cin_queue' && Array.isArray(msg.queue)) {
+        queue = msg.queue;
+        renderQueue();
+        return;
+      }
+
+      if (msg.type === 'cin_react' && msg.emoji) {
+        spawnCinemaReaction(msg.emoji, true);
+        return;
+      }
+
+      if (msg.type === 'cin_local_ready') {
+        localBannerText.textContent = `📁 ${ctx.getPartner().name} جهّز ملف «${msg.name || 'فيلم'}» — اختر نفس الملف من جهازك للمزامنة بدون نت!`;
+        localBanner.classList.remove('hidden');
+        showToast(`📁 ${ctx.getPartner().name} اختار فيلماً من جهازه للمشاهدة المتزامنة!`);
+        return;
+      }
+
+      if (msg.type === 'cin_rtc_offer' && msg.sdp) {
+        handleIncomingScreenOffer(msg.sdp);
+        return;
+      }
+
+      if (msg.type === 'cin_rtc_answer' && msg.sdp && screenPc) {
+        try {
+          await screenPc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+          for (const c of pendingIce.splice(0)) {
+            await screenPc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+          }
+        } catch {}
+        return;
+      }
+
+      if (msg.type === 'cin_rtc_ice' && msg.candidate) {
+        if (screenPc && screenPc.remoteDescription) {
+          screenPc.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(() => {});
+        } else {
+          pendingIce.push(msg.candidate);
+        }
+        return;
+      }
+
+      if (msg.type === 'cin_screen_stop') {
+        stopScreenShare(false);
+        showToast(`⏹️ أوقف ${ctx.getPartner().name} بث الشاشة`);
+      }
+    },
+  };
+}

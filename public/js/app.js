@@ -1,6 +1,6 @@
 // ============================================================================
 // لعبة Meriem 👑💖 — Main Application Controller
-// Features Dynamic Lazy Loading (import()) for all 8 games + Hybrid Voice Mic
+// Features Dynamic Lazy Loading (import()) for 8 Games + Watch Party Cinema + Voice Mic
 // ============================================================================
 
 import { AVATARS, PROFILE_COLORS } from './data.js';
@@ -15,7 +15,7 @@ const THEME_NAMES = {
   twilight: '🌙 سحابة ليلية',
 };
 
-const ALL_VIEWS = ['hub', 'sync', 'td', 'draw', 'brain', 'memory', 'trivia', 'hockey', 'slice'];
+const ALL_VIEWS = ['hub', 'sync', 'td', 'draw', 'brain', 'memory', 'trivia', 'hockey', 'slice', 'cinema'];
 
 const state = {
   me: {
@@ -125,6 +125,7 @@ const GAME_LOADERS = {
   trivia: () => import('./games/triviaGame.js').then((m) => m.createTriviaGame(gameCtx)),
   hockey: () => import('./games/hockeyGame.js').then((m) => m.createHockeyGame(gameCtx)),
   slice: () => import('./games/sliceGame.js').then((m) => m.createSliceGame(gameCtx)),
+  cinema: () => import('./games/cinemaRoom.js').then((m) => m.createCinemaRoom(gameCtx)),
 };
 
 const loadedGames = {};
@@ -498,7 +499,7 @@ transport.on('peerConnected', ({ mode }) => {
     };
     renderHUD();
     appendChatMessage('system', '', '🐱 انضم «مشمش» ليلعب معك في لعبة Meriem بوضع التجربة!');
-    appendChatMessage('partner', '🐱 مشمش', 'أهلاً بك في «لعبة Meriem»! صار عندنا 8 ألعاب ممتعة (منها سيف الفواكه الثنائي 🍓⚔️ وهوكي النجوم السريع 🏒⚡) + مايك ورسائل صوتية 🎙️👑 اختر لعبة وخلّينا نبدأ!');
+    appendChatMessage('partner', '🐱 مشمش', 'أهلاً بك في «لعبة Meriem»! صار عندنا «سينما Meriem 🍿🎬» للمشاهدة معاً + 8 ألعاب ممتعة + مايك ورسائل صوتية 🎙️👑 اختر لعبة أو افتح السينما!');
     sfx.match();
     return;
   }
@@ -594,6 +595,7 @@ transport.on('message', (msg) => {
       trivia: '🧠🏆 تحدي المعلومات الكبرى',
       hockey: '🏒 هوكي النجوم السريع',
       slice: '🍓 سيف الفواكه الثنائي',
+      cinema: '🍿🎬 سينما Meriem — غرفة المشاهدة',
     };
     showToast(`${state.partner.avatar} ${state.partner.name} فتح: ${names[msg.view] || ''}`);
     return;
@@ -607,6 +609,7 @@ transport.on('message', (msg) => {
   else if (msg.type.startsWith('trv_')) forwardToGame('trivia', msg);
   else if (msg.type.startsWith('hk_')) forwardToGame('hockey', msg);
   else if (msg.type.startsWith('sl_')) forwardToGame('slice', msg);
+  else if (msg.type.startsWith('cin_')) forwardToGame('cinema', msg);
 });
 
 // ==================== Bind All UI Events ====================

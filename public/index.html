@@ -283,6 +283,20 @@
 
             <div class="hub-grid-container">
               <div class="hub-grid">
+                <!-- VIP HERO CARD: WATCH PARTY CINEMA ROOM -->
+                <button type="button" class="game-card card-cinema card-hero-span" data-launch-game="cinema">
+                  <span class="featured-ribbon ribbon-cinema">🍿 جديد • غرفة مشاهدة متكاملة</span>
+                  <div class="cinema-hero-inner">
+                    <div class="game-card-icon cinema-hero-icon">🎬</div>
+                    <div class="game-card-body">
+                      <span class="game-tag">يوتيوب × فيميو × تويتش × أفلام × بث شاشة</span>
+                      <h3>سينما Meriem — شاهدا معاً لحظياً 🍿✨</h3>
+                      <p>مزامنة فورية للتشغيل والإيقاف والتقديم على يوتيوب ومنصات المشاهدة وروابط الأفلام، مع قائمة سهرة مشتركة، وضع سينما مظلم 🌙، وتفاعلات طائرة فوق الفيديو أثناء المكالمة الصوتية!</p>
+                    </div>
+                  </div>
+                  <span class="game-card-cta">ادخلا قاعة السينما 🍿 ←</span>
+                </button>
+
                 <!-- FEATURED GAME: TRUTH OR DARE ROYALE -->
                 <button type="button" class="game-card card-flame card-featured" data-launch-game="td">
                   <span class="featured-ribbon">🔥 +450 بطاقة</span>
@@ -1142,6 +1156,176 @@
               <button type="button" id="btn-sl-restart" class="btn btn-soft btn-sm">🔄 جولة جديدة</button>
             </div>
           </div>
+
+          <!-- ===== VIEW 9: WATCH PARTY CINEMA ROOM (سينما Meriem 🍿🎬) ===== -->
+          <div id="view-cinema" class="stage-view hidden">
+            <div class="game-header-bar">
+              <div>
+                <h2>🍿 سينما Meriem — غرفة المشاهدة</h2>
+                <p id="cin-subtitle" class="game-sub">شاهدا يوتيوب، فيميو، تويتش، ديلي موشن، أو روابط أفلام معاً بنفس الثانية!</p>
+              </div>
+              <div class="game-pill-stats">
+                <span id="cin-platform-pill" class="stat-pill pill-pink">🎬 جاهز للعرض</span>
+                <span id="cin-sync-pill" class="stat-pill">✨ متزامنان</span>
+              </div>
+            </div>
+
+            <!-- Universal Link Bar + Smart Platform Actions -->
+            <form id="cin-url-form" class="cin-url-bar">
+              <label for="cin-url-input" class="visually-hidden">الصق رابط يوتيوب أو منصة مشاهدة أو فيديو مباشر</label>
+              <input
+                id="cin-url-input"
+                type="text"
+                inputmode="url"
+                autocomplete="off"
+                placeholder="الصق رابط يوتيوب، فيميو، ديلي موشن، تويتش، سبوتيفاي، أو رابط MP4/M3U8..."
+                class="pastel-input cin-url-input"
+              >
+              <div class="cin-url-actions">
+                <button type="button" id="btn-cin-paste" class="btn btn-soft btn-sm" title="لصق الرابط من الحافظة">📋 لصق</button>
+                <button type="submit" id="btn-cin-play-now" class="btn btn-primary btn-sm">▶️ شغّل الآن</button>
+                <button type="button" id="btn-cin-add-queue" class="btn btn-mint btn-sm">➕ للقائمة</button>
+              </div>
+            </form>
+
+            <!-- Supported Platforms & Special Sources Strip -->
+            <div class="cin-sources-strip" aria-label="مصادر ومنصات المشاهدة">
+              <a href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" class="cin-source-chip" title="افتح يوتيوب لنسخ رابط أي فيديو">▶️ يوتيوب ↗</a>
+              <a href="https://www.dailymotion.com" target="_blank" rel="noopener noreferrer" class="cin-source-chip" title="افتح ديلي موشن">📺 ديلي موشن ↗</a>
+              <a href="https://www.twitch.tv" target="_blank" rel="noopener noreferrer" class="cin-source-chip" title="افتح تويتش">💜 تويتش ↗</a>
+              <a href="https://soundcloud.com" target="_blank" rel="noopener noreferrer" class="cin-source-chip" title="افتح ساوند كلاود">🎵 ساوند كلاود ↗</a>
+              <label class="cin-source-chip cin-file-chip" title="اختر نفس ملف الفيلم من جهازكما للمزامنة بدون استهلاك 4G!">
+                📁 فيلم من جهازك (بدون نت)
+                <input type="file" id="cin-local-file" accept="video/*,.mkv" class="visually-hidden">
+              </label>
+              <button type="button" id="btn-cin-screen-share" class="cin-source-chip cin-screen-chip" title="بث تبويب نتفلكس أو شاهد أو أي موقع من الكمبيوتر">🖥️ بث تبويب (نتفلكس/شاهد)</button>
+            </div>
+
+            <!-- Theater Screen Stage (16:9 Responsive + Overlay Reactions + Fullscreen) -->
+            <div id="cin-stage-box" class="cin-stage-box">
+              <!-- Empty Welcome State -->
+              <div id="cin-empty-state" class="cin-empty-state">
+                <div class="cin-empty-icon" aria-hidden="true">🍿🎬✨</div>
+                <h3>قاعة سينما Meriem جاهزة!</h3>
+                <p>الصق أي رابط من يوتيوب أو غيره بالأعلى، أو اختر من الاقتراحات السريعة بالأسفل لتبدآ المشاهدة معاً فوراً!</p>
+              </div>
+
+              <!-- YouTube Official IFrame API Mount -->
+              <div id="cin-yt-mount" class="cin-player-slot hidden"></div>
+
+              <!-- Generic Embed IFrame (Vimeo / Dailymotion / Twitch / SoundCloud / Spotify) -->
+              <iframe
+                id="cin-embed-iframe"
+                class="cin-player-slot hidden"
+                title="مشغل سينما Meriem"
+                allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                allowfullscreen
+                referrerpolicy="strict-origin-when-cross-origin"
+              ></iframe>
+
+              <!-- HTML5 Direct Video / HLS / Local File Sync / WebRTC Screen Stream -->
+              <video
+                id="cin-html-video"
+                class="cin-player-slot hidden"
+                width="1280"
+                height="720"
+                controls
+                playsinline
+                preload="none"
+              ></video>
+
+              <!-- Mobile Autoplay Unlock Prompt (when browser blocks remote unmuted play) -->
+              <div id="cin-unlock-banner" class="cin-unlock-banner hidden">
+                <button type="button" id="btn-cin-unlock" class="btn btn-primary btn-lg">
+                  <span>🔊 اضغط لفتح الصوت والمتابعة مع شريكك!</span>
+                </button>
+              </div>
+
+              <!-- Local File Waiting Partner Notice -->
+              <div id="cin-local-banner" class="cin-local-banner hidden">
+                <span id="cin-local-text">📁 الشريك اختار فيلماً محلياً — اختر نفس الملف من جهازك للمزامنة!</span>
+                <button type="button" id="btn-cin-pick-local-inline" class="btn btn-mint btn-sm">📂 اختر ملف الفيلم</button>
+              </div>
+
+              <!-- Floating Cinema Reactions Layer (Over Video & In Fullscreen!) -->
+              <div id="cin-video-reactions" class="cin-video-reactions" aria-hidden="true"></div>
+
+              <!-- Live Now-Playing Floating Toast inside Stage -->
+              <div id="cin-stage-badge" class="cin-stage-badge hidden">🍿 جاري العرض</div>
+            </div>
+
+            <!-- Unified Synced Playback Controls & Cinema Perks -->
+            <div class="cin-controls-panel">
+              <div class="cin-playback-btns">
+                <button type="button" id="btn-cin-toggle-play" class="btn btn-primary btn-sm">⏯️ تشغيل / إيقاف</button>
+                <button type="button" id="btn-cin-back10" class="btn btn-soft btn-sm" title="ترجيع 10 ثوانٍ">⏪ -10ث</button>
+                <button type="button" id="btn-cin-fwd10" class="btn btn-soft btn-sm" title="تقديم 10 ثوانٍ">+10ث ⏩</button>
+                <button type="button" id="btn-cin-speed" class="btn btn-soft btn-sm" title="تغيير سرعة العرض">⚡ 1×</button>
+                <button type="button" id="btn-cin-sync-now" class="btn btn-mint btn-sm" title="مزامنة التوقيت فوراً بينكما">🔄 مزامنة الآن</button>
+              </div>
+              <div class="cin-theater-btns">
+                <button type="button" id="btn-cin-lights" class="btn btn-soft btn-sm" title="تعتيم الإضاءة لجو السينما">🌙 إضاءة السينما</button>
+                <button type="button" id="btn-cin-fullscreen" class="btn btn-soft btn-sm" title="ملء الشاشة مع التفاعلات">⛶ ملء الشاشة</button>
+              </div>
+            </div>
+
+            <!-- Floating Cinema Reactions Strip -->
+            <div class="cin-react-bar" aria-label="تفاعلات تطير فوق الفيديو">
+              <span class="cin-react-label">تفاعل فوق المشهد:</span>
+              <div class="cin-react-btns">
+                <button type="button" class="cin-react-btn" data-cin-react="🍿" aria-label="فشار">🍿</button>
+                <button type="button" class="cin-react-btn" data-cin-react="😂" aria-label="ضحك">😂</button>
+                <button type="button" class="cin-react-btn" data-cin-react="😱" aria-label="صدمة">😱</button>
+                <button type="button" class="cin-react-btn" data-cin-react="💖" aria-label="حب">💖</button>
+                <button type="button" class="cin-react-btn" data-cin-react="😭" aria-label="بكاء">😭</button>
+                <button type="button" class="cin-react-btn" data-cin-react="🔥" aria-label="حماس">🔥</button>
+                <button type="button" class="cin-react-btn" data-cin-react="👏" aria-label="تصفيق">👏</button>
+              </div>
+              <span id="cin-time-readout" class="cin-time-readout">00:00</span>
+            </div>
+
+            <!-- Quick Ready-to-Watch Presets -->
+            <div class="cin-presets-box">
+              <div class="cin-section-head">
+                <strong>✨ اختيارات جاهزة للتجربة السريعة:</strong>
+                <span class="cin-section-sub">تشتغل بضغطة واحدة عندكما معاً!</span>
+              </div>
+              <div class="cin-presets-grid" id="cin-presets-grid">
+                <button type="button" class="cin-preset-btn" data-cin-preset="https://www.youtube.com/watch?v=jfKfPfyJRdk" data-cin-title="🎧 بث Lofi هادئ للسهرة (يوتيوب)">
+                  <span>🎧</span>
+                  <div><strong>Lofi Chill للسهرة</strong><small>يوتيوب مباشر</small></div>
+                </button>
+                <button type="button" class="cin-preset-btn" data-cin-preset="https://www.youtube.com/watch?v=WhWc3b3KhnY" data-cin-title="🌸 فيلم أنيميشن قصير رائع — Spring (HD)">
+                  <span>🌸</span>
+                  <div><strong>فيلم أنيميشن Spring</strong><small>فيلم قصير ساحر</small></div>
+                </button>
+                <button type="button" class="cin-preset-btn" data-cin-preset="https://www.youtube.com/watch?v=aqz-KE-bpKQ" data-cin-title="🐰 فيلم أنيميشن قصير — Big Buck Bunny (4K)">
+                  <span>🐰</span>
+                  <div><strong>أنيميشن Big Buck Bunny</strong><small>كوميدي قصير 4K</small></div>
+                </button>
+                <button type="button" class="cin-preset-btn" data-cin-preset="https://www.youtube.com/watch?v=4xDzrJKXOOY" data-cin-title="🌌 موسيقى ليلية هادئة — Synthwave (يوتيوب)">
+                  <span>🌌</span>
+                  <div><strong>أجواء ليلية Synthwave</strong><small>يوتيوب مباشر</small></div>
+                </button>
+              </div>
+            </div>
+
+            <!-- Shared Watch Queue / Playlist -->
+            <div class="cin-queue-box">
+              <div class="cin-section-head">
+                <strong>🎞️ قائمة السهرة المشتركة (<span id="cin-queue-count">0</span>)</strong>
+                <div class="cin-queue-head-actions">
+                  <button type="button" id="btn-cin-next-queue" class="btn btn-soft btn-sm">⏭️ التالي</button>
+                  <button type="button" id="btn-cin-clear-queue" class="btn btn-soft btn-sm">🗑️ تفريغ</button>
+                </div>
+              </div>
+              <div id="cin-queue-list" class="cin-queue-list">
+                <p class="cin-queue-empty">القائمة فارغة حالياً — الصق أي رابط واضغط «➕ للقائمة» لبناء قائمة سهرتكما! 🍿</p>
+              </div>
+            </div>
+
+            <div id="cin-sr-live" class="visually-hidden" aria-live="polite"></div>
+          </div>
         </div>
       </section>
 
@@ -1227,8 +1411,9 @@
       <ul class="help-list">
         <li><strong>🎙️ التحدث بالمايك:</strong> اضغط <strong>«🎙️ رسالة صوتية»</strong> لووكي-توكي فوري مضمون 100% على 4G، أو <strong>«🎧 مكالمة صوتية»</strong> للحديث المباشر طوال اللعب!</li>
         <li><strong>🔥💎 صراحة وجرأة الأسطورية:</strong> أديرَا عجلة القدر، اختارا فخاخاً سرية، واستخدما بطاقة <strong>اعكسها عليه 🔄</strong> وكاشف الكذب في سباق التاج إلى 150 نقطة!</li>
+        <li><strong>🍿 سينما Meriem (غرفة المشاهدة):</strong> شاهدا يوتيوب، فيميو، ديلي موشن، تويتش، سبوتيفاي، أو روابط أفلام مباشرة بمزامنة لحظية، مع قائمة سهرة مشتركة وتفاعلات طائرة فوق الفيديو ووضع السينما المظلم 🌙، بالإضافة لبث شاشة الكمبيوتر لنتفلكس وشاهد!</li>
         <li><strong>🍓 سيف الفواكه الثنائي + 🏒 هوكي النجوم السريع:</strong> لعبتان حركيتان فوريتان بدون أي تعقيد! اسحب بإصبعك لتقطيع الفواكه ومطر النجوم قبل شريكك، أو نافسه في الهوكي الهوائي مع القوى السحرية!</li>
-        <li><strong>💞 اختبار التوافق + 🎨 ارسم وخمّن (+275 كلمة) + 🧩 4 في صف / X-O + 🧠 تحدي الذاكرة + 🏆 تحدي المعلومات الكبرى (+1,090 سؤال!):</strong> 8 ألعاب متزامنة لحظياً تُحمَّل بسرعة فائقة على 4G!</li>
+        <li><strong>💞 اختبار التوافق + 🎨 ارسم وخمّن (+275 كلمة) + 🧩 4 في صف / X-O + 🧠 تحدي الذاكرة + 🏆 تحدي المعلومات الكبرى (+1,090 سؤال!):</strong> 8 ألعاب + سينما مشاهدة متزامنة لحظياً وتُحمَّل بسرعة فائقة على 4G!</li>
       </ul>
       <form method="dialog" class="dialog-actions">
         <button type="submit" value="ok" class="btn btn-primary" autofocus>فهمت، لنلعب! ✨</button>
